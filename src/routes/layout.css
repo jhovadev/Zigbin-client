@@ -1,0 +1,63 @@
+@import 'tailwindcss';
+@plugin '@tailwindcss/forms';
+@plugin '@tailwindcss/typography';
+
+/* Pure black background for high contrast */
+body {
+	background-color: #000000 !important;
+	color: #ffffff;
+}
+
+/* Minimal custom scrollbar styling */
+::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+
+::-webkit-scrollbar-track {
+	background: #000000;
+}
+
+::-webkit-scrollbar-thumb {
+	background: #27272a;
+	border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+	background: #52525b;
+}
+
+/* Disable glow animations and shadows for high-contrast flat layout */
+.glow-indigo {
+	box-shadow: none !important;
+}
+
+.glow-purple {
+	box-shadow: none !important;
+}
+
+.glow-cyan {
+	box-shadow: none !important;
+}
+
+/* Cybernetic text scanline overlay disabled */
+.scanlines {
+	position: relative;
+}
+
+/* Compact High-Contrast Panel styling */
+.glass-panel {
+	background: #0a0a0c;
+	border: 1px solid #27272a;
+}
+
+.glass-panel-active {
+	background: #000000;
+	border: 1px solid #6366f1;
+}
+
+/* Monospace fonts default */
+.font-mono-code {
+	font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+}
+
