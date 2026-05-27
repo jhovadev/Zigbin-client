@@ -330,13 +330,16 @@
 	</main>
 
 	<!-- Footer branding -->
-	<footer class="w-full max-w-3xl mx-auto mt-4 flex items-center justify-between border-t border-zinc-900 pt-3.5 text-[9px] text-zinc-600 font-mono tracking-widest uppercase select-none">
-		<div>
-			© 2026 <a href="https://jhoan.dev">jhoan dev</a> </div>
-		<div class="flex items-center gap-1 select-none">
-			<span>MADE WITH LOVE</span>
-			<span>Zig and Svelte</span>
+	<footer class="w-full max-w-3xl mx-auto mt-4 flex flex-col sm:flex-row items-center justify-between border-t border-zinc-900 pt-3 text-[9px] text-zinc-650 font-mono tracking-widest uppercase select-none gap-2">
+		<div class="flex items-center gap-3">
+			<span>© 2026 ZIGBIN LABS</span>
+			<a href="https://jhoan.dev/" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-white transition-none">PORTFOLIO</a>
+			<a href="https://github.com/jhovadev/zigbin" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-white transition-none">BACKEND</a>
+			<a href="https://github.com/jhovadev/Zigbin-client" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-white transition-none">FRONTEND</a>
+		</div>
+		<div class="flex items-center gap-1 select-none text-zinc-500">
+			<span>MADE WITH</span>
+			<span>SVELTE 5 & ZIG</span>
 		</div>
 	</footer>
 </div>
-
