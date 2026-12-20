@@ -4,37 +4,47 @@ import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request }) => {
 	try {
-		const { content, filename, password, expires_in, available_at } = await request.json();
-
-		if (!content) {
+		if (!request.body) {
 			return json({ status: 'error', message: 'Missing content' }, { status: 400 });
 		}
 
 		const headers: Record<string, string> = {
-			'Content-Type': 'text/plain'
+			'Content-Type': request.headers.get('content-type') || 'application/octet-stream'
 		};
 
+		const contentLength = request.headers.get('content-length');
+		if (contentLength) headers['Content-Length'] = contentLength;
+
+		const filename = request.headers.get('x-filename');
 		if (filename) headers['X-Filename'] = filename;
+
+		const password = request.headers.get('x-password');
 		if (password) headers['X-Password'] = password;
-		if (expires_in) headers['X-Expires-In'] = String(expires_in);
-		if (available_at) headers['X-Available-At'] = String(available_at);
+
+		const delayMs = request.headers.get('x-delay-ms');
+		if (delayMs) headers['X-Delay-Ms'] = delayMs;
 
 		const backendUrl = env.BACKEND_URL || 'http://127.0.0.1:5882';
 		const response = await fetch(`${backendUrl}/p`, {
 			method: 'POST',
 			headers,
-			body: content
+			body: request.body,
+			// @ts-expect-error Node fetch requires duplex: 'half' for streaming request bodies
+			duplex: 'half'
 		});
 
+		const data = await response.json().catch(() => null);
+
 		if (!response.ok) {
-			const errorText = await response.text();
 			return json(
-				{ status: 'error', message: `Backend error: ${errorText || response.statusText}` },
+				{
+					status: 'error',
+					message: data?.message || `Backend error: ${response.statusText}`
+				},
 				{ status: response.status }
 			);
 		}
 
-		const data = await response.json();
 		return json(data, { status: 201 });
 	} catch (err: any) {
 		console.error('Error creating paste in proxy:', err);

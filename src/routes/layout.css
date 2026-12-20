@@ -1,63 +1,121 @@
+/* Hallmark · v2.0.0 · genre: modern-minimal · scope: app · theme: kawaiibin-obsidian */
+@import './tokens.css';
+@import './base.css';
 @import 'tailwindcss';
-@plugin '@tailwindcss/forms';
-@plugin '@tailwindcss/typography';
 
-/* Pure black background for high contrast */
-body {
-	background-color: #000000 !important;
-	color: #ffffff;
+.kb-shell {
+	min-height: 100vh;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	padding: 1.25rem 1rem;
 }
 
-/* Minimal custom scrollbar styling */
-::-webkit-scrollbar {
-	width: 6px;
-	height: 6px;
+.kb-container {
+	width: 100%;
+	max-width: 720px;
+	margin-inline: auto;
 }
 
-::-webkit-scrollbar-track {
-	background: #000000;
+.kb-panel {
+	background-color: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
 }
 
-::-webkit-scrollbar-thumb {
-	background: #27272a;
-	border-radius: 3px;
+.kb-input {
+	width: 100%;
+	background-color: var(--bg);
+	color: var(--ink);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	font-family: var(--font-mono);
+	font-size: 0.8125rem;
+	padding: 0.5rem 0.75rem;
+	outline: none;
 }
 
-::-webkit-scrollbar-thumb:hover {
-	background: #52525b;
+.kb-input::placeholder {
+	color: var(--ink-subtle);
 }
 
-/* Disable glow animations and shadows for high-contrast flat layout */
-.glow-indigo {
-	box-shadow: none !important;
+.kb-input:focus {
+	border-color: var(--border-strong);
 }
 
-.glow-purple {
-	box-shadow: none !important;
+.kb-btn-primary {
+	background-color: var(--accent);
+	color: var(--accent-ink);
+	border: 1px solid var(--accent);
+	border-radius: var(--radius-sm);
+	font-family: var(--font-sans);
+	font-weight: 600;
+	font-size: 0.875rem;
+	padding: 0.5625rem 1rem;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.5rem;
+	transition: opacity 120ms ease;
 }
 
-.glow-cyan {
-	box-shadow: none !important;
+.kb-btn-primary:hover:not(:disabled) {
+	background-color: var(--accent-hover);
+	border-color: var(--accent-hover);
 }
 
-/* Cybernetic text scanline overlay disabled */
-.scanlines {
-	position: relative;
+.kb-btn-primary:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
 }
 
-/* Compact High-Contrast Panel styling */
-.glass-panel {
-	background: #0a0a0c;
-	border: 1px solid #27272a;
+.kb-btn-secondary {
+	background-color: var(--surface-subtle);
+	color: var(--ink);
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	font-family: var(--font-sans);
+	font-weight: 500;
+	font-size: 0.8125rem;
+	padding: 0.375rem 0.75rem;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.375rem;
 }
 
-.glass-panel-active {
-	background: #000000;
-	border: 1px solid #6366f1;
+.kb-btn-secondary:hover:not(:disabled) {
+	border-color: var(--border-strong);
 }
 
-/* Monospace fonts default */
-.font-mono-code {
-	font-family: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+.kb-label {
+	display: block;
+	font-size: 0.8125rem;
+	font-weight: 500;
+	color: var(--ink-muted);
+	margin-bottom: 0.375rem;
 }
 
+.kb-mono {
+	font-family: var(--font-mono);
+}
+
+.kb-error {
+	background-color: var(--danger-bg);
+	border: 1px solid var(--danger-border);
+	color: var(--danger);
+	border-radius: var(--radius-sm);
+	padding: 0.625rem 0.75rem;
+	font-size: 0.8125rem;
+}
+
+.kb-ok {
+	background-color: var(--ok-bg);
+	border: 1px solid var(--ok-border);
+	color: var(--ok);
+	border-radius: var(--radius-sm);
+	padding: 0.625rem 0.75rem;
+	font-size: 0.8125rem;
+}

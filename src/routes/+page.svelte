@@ -3,28 +3,48 @@
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 
 	// --- App State ---
-	let isPasting = $state(false);
-	let createdPaste = $state<any>(null);
+	let isUploading = $state(false);
+	let uploadProgress = $state(0);
+	let createdPaste = $state<{
+		id: string;
+		filename: string | null;
+		size_bytes: number;
+		protected: boolean;
+		created_at: number;
+		available_at: number | null;
+		expires_at: number;
+	} | null>(null);
 	let pasteCopied = $state(false);
 	let pasteError = $state('');
+	let isDragging = $state(false);
 
-	// --- Form State: New Paste ---
+	// --- Form State ---
 	let content = $state('');
-	let filename = $state('');
+	let selectedFile = $state<File | null>(null);
 	let password = $state('');
-	let expiresIn = $state('86400000'); // Default: 24 Hours in ms
-	let delayAvailable = $state('0'); // Default: Immediate in ms
+	let showPassword = $state(false);
+	let delayMs = $state('0'); // Delay strictly < 24h
 
-	// --- Derived States ---
-	const linesCount = $derived(content.split('\n').length);
+	let fileInput: HTMLInputElement | undefined = $state();
+
 	const currentLocale = $derived(getLocale());
+	const canSubmit = $derived(
+		!isUploading && (selectedFile !== null || content.length > 0)
+	);
+	const lineCount = $derived(content ? content.split('\n').length : 1);
 
-	// --- Helper: Format Time ---
-	function formatTimestamp(timestampMs: number | string | undefined): string {
+	function formatBytes(bytes: number): string {
+		if (bytes === 0) return '0 B';
+		const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+		const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+		const val = bytes / Math.pow(1024, i);
+		return `${val >= 10 || i === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[i]}`;
+	}
+
+	function formatTimestamp(timestampMs: number | null | undefined): string {
 		if (!timestampMs) return '';
 		const d = new Date(Number(timestampMs));
 		return d.toLocaleString(currentLocale === 'es' ? 'es-ES' : 'en-US', {
-			year: 'numeric',
 			month: 'short',
 			day: 'numeric',
 			hour: '2-digit',
@@ -32,53 +52,90 @@
 		});
 	}
 
-	// --- Action: Create Paste ---
-	async function handleCreatePaste(e: Event) {
-		e.preventDefault();
-		if (!content.trim() || isPasting) return;
-
-		isPasting = true;
-		pasteError = '';
-		createdPaste = null;
-
-		const expiryVal = expiresIn === '0' ? null : Number(expiresIn);
-		const delayVal = delayAvailable === '0' ? 0 : Number(delayAvailable);
-		const availableAtVal = delayVal > 0 ? Date.now() + delayVal : null;
-
-		try {
-			const res = await fetch('/api/create', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({
-					content,
-					filename: filename.trim() || null,
-					password: password.trim() || null,
-					expires_in: expiryVal,
-					available_at: availableAtVal
-				})
-			});
-
-			const data = await res.json();
-
-			if (res.status === 201 && data.status === 'created') {
-				createdPaste = data;
-				// Reset editor
-				content = '';
-				filename = '';
-				password = '';
-				expiresIn = '86400000';
-				delayAvailable = '0';
-			} else {
-				pasteError = data.message || 'Failed to create paste';
-			}
-		} catch (err: any) {
-			pasteError = err.message || 'Connection lost';
-		} finally {
-			isPasting = false;
+	function handleFileSelect(e: Event) {
+		const input = e.target as HTMLInputElement;
+		const file = input.files?.[0];
+		if (file) {
+			selectedFile = file;
+			pasteError = '';
 		}
 	}
 
-	// --- Action: Copy Link ---
+	function handleDrop(e: DragEvent) {
+		e.preventDefault();
+		isDragging = false;
+		const file = e.dataTransfer?.files?.[0];
+		if (file) {
+			selectedFile = file;
+			pasteError = '';
+		}
+	}
+
+	function clearFile() {
+		selectedFile = null;
+		if (fileInput) fileInput.value = '';
+	}
+
+	function handleCreate(e: Event) {
+		e.preventDefault();
+		if (!canSubmit) return;
+
+		isUploading = true;
+		uploadProgress = 0;
+		pasteError = '';
+		createdPaste = null;
+
+		const body: Blob | string = selectedFile ?? content;
+		const xhr = new XMLHttpRequest();
+		xhr.open('POST', '/api/create', true);
+
+		xhr.setRequestHeader(
+			'Content-Type',
+			selectedFile ? selectedFile.type || 'application/octet-stream' : 'text/plain; charset=utf-8'
+		);
+		if (selectedFile) {
+			xhr.setRequestHeader('X-Filename', selectedFile.name);
+		}
+		if (password.trim()) {
+			xhr.setRequestHeader('X-Password', password.trim());
+		}
+		const delayNum = Number(delayMs);
+		if (delayNum > 0) {
+			xhr.setRequestHeader('X-Delay-Ms', String(delayNum));
+		}
+
+		xhr.upload.onprogress = (ev) => {
+			if (ev.lengthComputable && ev.total > 0) {
+				uploadProgress = Math.round((ev.loaded / ev.total) * 100);
+			}
+		};
+
+		xhr.onload = () => {
+			isUploading = false;
+			try {
+				const data = JSON.parse(xhr.responseText);
+				if (xhr.status === 201 && data.status === 'created') {
+					createdPaste = data;
+					content = '';
+					clearFile();
+					password = '';
+					delayMs = '0';
+				} else {
+					pasteError = data.message || 'Upload failed';
+				}
+			} catch {
+				pasteError = `Upload failed (${xhr.status})`;
+			}
+		};
+
+		xhr.onerror = () => {
+			isUploading = false;
+			pasteError = 'Connection lost';
+		};
+
+		xhr.send(body);
+	}
+
 	function copyPasteLink(id: string) {
 		const url = `${window.location.origin}/view?id=${id}`;
 		navigator.clipboard.writeText(url);
@@ -88,258 +145,271 @@
 		}, 2000);
 	}
 
-	// --- Action: Start Another Paste ---
-	function resetCreatedPasteState() {
+	function resetState() {
 		createdPaste = null;
 		pasteError = '';
+		uploadProgress = 0;
 	}
 </script>
 
 <svelte:head>
-	<title>{m.app_title()} - Secure Ephemeral Pastebin</title>
-	<meta name="description" content="A beautiful, secure, and ephemeral pastebin powered by Svelte 5 and Zig" />
+	<title>{m.app_title()}</title>
+	<meta name="description" content={m.app_subtitle()} />
 </svelte:head>
 
-<div class="relative min-h-screen flex flex-col justify-between px-4 py-3 z-10 select-none">
-	<!-- Top Bar -->
-	<header class="w-full max-w-3xl mx-auto flex items-center justify-between mb-3">
-		<!-- Title -->
-		<div class="flex items-center gap-3">
-			<a href="/" class="text-xl md:text-2xl font-bold tracking-tight text-white font-mono-code select-none hover:text-zinc-200">
-				{m.app_title().toUpperCase()}
+<div class="kb-shell">
+	<header class="kb-container flex items-center justify-between gap-4 pb-4">
+		<div class="flex items-baseline gap-3 min-w-0">
+			<a
+				href="/"
+				class="text-lg font-semibold tracking-tight kb-mono"
+				style="color: var(--ink);"
+			>
+				{m.app_title()}
 			</a>
+			<span class="text-xs truncate hidden sm:inline" style="color: var(--ink-subtle);">
+				{m.app_subtitle()}
+			</span>
 		</div>
 
-		<!-- Actions and Language Switcher -->
-		<div class="flex items-center gap-2">
-			<!-- Link to View page -->
-			<a
-				href="/view"
-				class="px-2.5 py-1 text-[10px] font-mono font-bold rounded cursor-pointer border border-zinc-800 bg-black text-zinc-400 hover:text-white"
-			>
-				RETRIEVE
+		<nav class="flex items-center gap-2 shrink-0">
+			<a href="/view" class="kb-btn-secondary">
+				{m.view_tab()}
 			</a>
-			
-			<div class="glass-panel p-0.5 rounded flex items-center gap-0.5 border border-zinc-800 bg-black">
+			<div
+				class="flex items-center p-0.5 rounded-[var(--radius-sm)]"
+				style="background: var(--surface); border: 1px solid var(--border);"
+			>
 				<button
+					type="button"
 					onclick={() => setLocale('en')}
-					class="px-2 py-0.5 text-[10px] font-mono font-bold rounded cursor-pointer transition-none {currentLocale === 'en' ? 'bg-zinc-900 text-white border border-zinc-800' : 'text-zinc-500 hover:text-zinc-300'}"
+					class="px-2 py-1 text-xs kb-mono rounded-[4px] cursor-pointer"
+					style="background: {currentLocale === 'en' ? 'var(--surface-subtle)' : 'transparent'}; color: {currentLocale === 'en' ? 'var(--ink)' : 'var(--ink-subtle)'};"
 				>
-					EN
+					en
 				</button>
 				<button
+					type="button"
 					onclick={() => setLocale('es')}
-					class="px-2 py-0.5 text-[10px] font-mono font-bold rounded cursor-pointer transition-none {currentLocale === 'es' ? 'bg-zinc-900 text-white border border-zinc-800' : 'text-zinc-500 hover:text-zinc-300'}"
+					class="px-2 py-1 text-xs kb-mono rounded-[4px] cursor-pointer"
+					style="background: {currentLocale === 'es' ? 'var(--surface-subtle)' : 'transparent'}; color: {currentLocale === 'es' ? 'var(--ink)' : 'var(--ink-subtle)'};"
 				>
-					ES
+					es
 				</button>
 			</div>
-		</div>
+		</nav>
 	</header>
 
-	<!-- Main Board -->
-	<main class="w-full max-w-3xl mx-auto flex-1 flex flex-col justify-center select-text">
-		<!-- Compact Main Board -->
-		<div class="glass-panel w-full rounded border border-zinc-800 bg-black overflow-hidden transition-none">
-			<div class="p-3 md:p-4">
-				{#if !createdPaste}
-					<form onsubmit={handleCreatePaste} class="space-y-4">
-						<!-- Custom Editor Area with Line gutter -->
-						<div class="flex flex-col">
-							<div class="flex font-mono-code text-sm min-h-[200px] md:min-h-[240px] rounded border border-zinc-800 bg-black overflow-hidden focus-within:border-zinc-500 transition-none">
-								<!-- Line Numbers Gutter -->
-								<div class="bg-zinc-950 text-zinc-650 px-2 py-3 text-right select-none border-r border-zinc-900 min-w-[2.75rem] text-[11px] leading-5 font-semibold select-none">
-									{#each Array(Math.max(1, linesCount)) as _, i}
+	<main class="kb-container flex-1 flex flex-col justify-center">
+		<div class="kb-panel p-4 sm:p-5">
+			{#if !createdPaste}
+				<form onsubmit={handleCreate} class="space-y-4">
+					<!-- Text or File Dropzone -->
+					<div
+						role="region"
+						aria-label="Paste or file dropzone"
+						ondragover={(e) => {
+							e.preventDefault();
+							isDragging = true;
+						}}
+						ondragleave={() => (isDragging = false)}
+						ondrop={handleDrop}
+						class="rounded-[var(--radius-sm)] overflow-hidden"
+						style="background: var(--bg); border: 1px solid {isDragging ? 'var(--accent)' : 'var(--border)'};"
+					>
+						{#if selectedFile}
+							<div class="p-6 flex items-center justify-between gap-4">
+								<div class="min-w-0">
+									<div class="text-sm font-medium kb-mono truncate" style="color: var(--ink);">
+										{selectedFile.name}
+									</div>
+									<div class="text-xs kb-mono mt-1" style="color: var(--ink-muted);">
+										{formatBytes(selectedFile.size)}
+									</div>
+								</div>
+								<button
+									type="button"
+									onclick={clearFile}
+									class="kb-btn-secondary shrink-0"
+								>
+									Remove
+								</button>
+							</div>
+						{:else}
+							<div class="flex min-h-[220px] sm:min-h-[260px]">
+								<div
+									aria-hidden="true"
+									class="py-3 px-2.5 text-right select-none kb-mono text-xs leading-5 shrink-0"
+									style="background: var(--surface); color: var(--ink-subtle); border-right: 1px solid var(--border); min-width: 2.75rem;"
+								>
+									{#each Array(Math.min(Math.max(1, lineCount), 200)) as _, i}
 										<div class="h-5">{i + 1}</div>
 									{/each}
 								</div>
-								<!-- Code Text Box -->
 								<textarea
 									bind:value={content}
-									required
 									placeholder={m.paste_placeholder()}
-									class="flex-1 bg-transparent text-white p-3 outline-none border-none resize-none font-mono-code text-[12px] leading-5 placeholder-zinc-700 focus:ring-0 focus:outline-none min-h-full"
+									class="flex-1 bg-transparent p-3 outline-none border-none resize-none kb-mono text-[13px] leading-5 min-h-full"
+									style="color: var(--ink);"
 								></textarea>
-							</div>
-						</div>
-
-						<!-- Custom metadata inputs in a sleek responsive layout -->
-						<div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-							<!-- Left Column -->
-							<div class="space-y-3">
-								<!-- Filename Input -->
-								<div>
-									<label for="filename" class="block text-[11px] font-mono tracking-wider uppercase text-zinc-400 mb-1 font-bold">
-										{m.label_filename()}
-									</label>
-									<input
-										id="filename"
-										type="text"
-										bind:value={filename}
-										placeholder="config.json, readme.md, etc."
-										class="w-full bg-black border border-zinc-800 rounded px-3 py-1.5 text-xs font-mono text-white placeholder-zinc-700 focus:border-zinc-500 outline-none transition-none"
-									/>
-								</div>
-
-								<!-- Password Protection Input -->
-								<div>
-									<label for="password" class="block text-[11px] font-mono tracking-wider uppercase text-zinc-400 mb-1 font-bold">
-										{m.label_password()}
-									</label>
-									<input
-										id="password"
-										type="password"
-										bind:value={password}
-										placeholder="••••••••••••"
-										class="w-full bg-black border border-zinc-800 rounded px-3 py-1.5 text-xs font-mono text-white placeholder-zinc-700 focus:border-zinc-500 outline-none transition-none"
-									/>
-								</div>
-							</div>
-
-							<!-- Right Column -->
-							<div class="space-y-3">
-								<!-- Expiration Select Dropdown -->
-								<div>
-									<label for="expiresIn" class="block text-[11px] font-mono tracking-wider uppercase text-zinc-400 mb-1 font-bold">
-										{m.label_expires()}
-									</label>
-									<select
-										id="expiresIn"
-										bind:value={expiresIn}
-										class="w-full bg-black border border-zinc-800 rounded px-3 py-1.5 text-xs font-mono text-white focus:border-zinc-500 outline-none transition-none cursor-pointer"
-									>
-										<option value="600000">{m.expires_10m()}</option>
-										<option value="3600000">{m.expires_1h()}</option>
-										<option value="86400000">{m.expires_1d()}</option>
-										<option value="604800000">{m.expires_1w()}</option>
-										<option value="0">{m.expires_never()}</option>
-									</select>
-								</div>
-
-								<!-- Availability Delay Select Dropdown -->
-								<div>
-									<label for="delayAvailable" class="block text-[11px] font-mono tracking-wider uppercase text-zinc-400 mb-1 font-bold">
-										{m.label_delay()}
-									</label>
-									<select
-										id="delayAvailable"
-										bind:value={delayAvailable}
-										class="w-full bg-black border border-zinc-800 rounded px-3 py-1.5 text-xs font-mono text-white focus:border-zinc-500 outline-none transition-none cursor-pointer"
-									>
-										<option value="0">{m.delay_none()}</option>
-										<option value="300000">{m.delay_5m()}</option>
-										<option value="1800000">{m.delay_30m()}</option>
-										<option value="3600000">{m.delay_1h()}</option>
-									</select>
-								</div>
-							</div>
-						</div>
-
-						<!-- Error Banner -->
-						{#if pasteError}
-							<div class="p-3 bg-red-950/40 border border-red-900/35 rounded text-red-300 text-xs font-mono flex items-center gap-2">
-								<span>Error:</span>
-								<span>{pasteError}</span>
 							</div>
 						{/if}
 
-						<!-- Paste Action Button -->
-						<button
-							type="submit"
-							disabled={!content.trim() || isPasting}
-							class="w-full bg-white hover:bg-zinc-200 text-black font-mono font-bold tracking-widest uppercase text-xs py-2 px-4 rounded border border-white disabled:opacity-30 disabled:pointer-events-none cursor-pointer text-center flex items-center justify-center gap-2 transition-none"
+						<div
+							class="px-3 py-2 flex items-center justify-between gap-3 text-xs"
+							style="background: var(--surface); border-top: 1px solid var(--border); color: var(--ink-muted);"
 						>
-							{#if isPasting}
-								<span class="w-3.5 h-3.5 border-2 border-black/35 border-t-black rounded-full animate-spin"></span>
-								<span>{m.btn_pasting()}</span>
-							{:else}
-								<span>{m.btn_paste()}</span>
-							{/if}
-						</button>
-					</form>
-				{:else}
-					<!-- SUCCESS RESPONSE PANEL -->
-					<div class="space-y-4 py-2">
-						<div class="text-center space-y-1">
-							<div class="w-10 h-10 bg-emerald-950 border border-emerald-500 rounded-full flex items-center justify-center mx-auto mb-1 text-emerald-400 text-xl font-bold">
-								OK
+							<span>{m.app_subtitle()}</span>
+							<label class="kb-btn-secondary cursor-pointer">
+								<input
+									bind:this={fileInput}
+									type="file"
+									onchange={handleFileSelect}
+									class="sr-only"
+								/>
+								<span>Attach file</span>
+							</label>
+						</div>
+					</div>
+
+					<!-- Only Security & Delay (< 24h) configuration -->
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label for="password" class="kb-label">
+								{m.label_password()}
+							</label>
+							<div class="flex gap-1.5">
+								<input
+									id="password"
+									type={showPassword ? 'text' : 'password'}
+									bind:value={password}
+									autocomplete="new-password"
+									placeholder="••••••••"
+									class="kb-input flex-1"
+								/>
+								<button
+									type="button"
+									onclick={() => (showPassword = !showPassword)}
+									class="kb-btn-secondary shrink-0"
+									aria-label={showPassword ? 'Hide password' : 'Show password'}
+								>
+									{showPassword ? 'Hide' : 'Show'}
+								</button>
 							</div>
-							<h3 class="text-sm font-bold text-emerald-400">{m.paste_success()}</h3>
 						</div>
 
-						<div class="glass-panel p-4 rounded border border-zinc-800 space-y-3 bg-black">
-							<!-- ID and Filename Info -->
-							<div class="grid grid-cols-2 gap-3 text-xs font-mono select-none">
-								<div>
-									<span class="text-zinc-500 block uppercase mb-0.5">{m.paste_id()}</span>
-									<span class="text-white font-bold tracking-wider">{createdPaste.id}</span>
-								</div>
-								{#if createdPaste.filename}
-									<div>
-										<span class="text-zinc-500 block uppercase mb-0.5">{m.label_filename().split(' ')[0]}</span>
-										<span class="text-white font-bold">{createdPaste.filename}</span>
-									</div>
-								{/if}
-								{#if createdPaste.expires_at}
-									<div>
-										<span class="text-zinc-500 block uppercase mb-0.5">{m.expires_at()}</span>
-										<span class="text-zinc-300 font-medium">{formatTimestamp(createdPaste.expires_at)}</span>
-									</div>
-								{/if}
-								{#if createdPaste.available_at}
-									<div>
-										<span class="text-zinc-500 block uppercase mb-0.5">{m.available_at()}</span>
-										<span class="text-zinc-300 font-medium">{formatTimestamp(createdPaste.available_at)}</span>
-									</div>
-								{/if}
-							</div>
+						<div>
+							<label for="delayMs" class="kb-label">
+								{m.label_delay()}
+							</label>
+							<select
+								id="delayMs"
+								bind:value={delayMs}
+								class="kb-input cursor-pointer"
+							>
+								<option value="0">{m.delay_none()}</option>
+								<option value="300000">{m.delay_5m()}</option>
+								<option value="1800000">{m.delay_30m()}</option>
+								<option value="3600000">{m.delay_1h()}</option>
+								<option value="21600000">{m.delay_6h()}</option>
+								<option value="43200000">{m.delay_12h()}</option>
+							</select>
+						</div>
+					</div>
 
-							<!-- Share Link Input Box -->
-							<div class="pt-1">
-								<span class="block text-[10px] font-mono uppercase text-zinc-500 mb-1 select-none">
-									Shareable Link
+					{#if isUploading}
+						<div class="space-y-1.5">
+							<div
+								class="w-full h-1.5 rounded-full overflow-hidden"
+								style="background: var(--bg); border: 1px solid var(--border);"
+							>
+								<div
+									class="h-full"
+									style="background: var(--accent); transform-origin: left; transform: scaleX({uploadProgress / 100});"
+								></div>
+							</div>
+							<div class="text-xs kb-mono text-right" style="color: var(--ink-muted);">
+								{uploadProgress}%
+							</div>
+						</div>
+					{/if}
+
+					{#if pasteError}
+						<div class="kb-error" role="alert">
+							{pasteError}
+						</div>
+					{/if}
+
+					<button type="submit" disabled={!canSubmit} class="kb-btn-primary w-full">
+						{isUploading ? m.btn_pasting() : m.btn_paste()}
+					</button>
+				</form>
+			{:else}
+				<div class="space-y-4">
+					<div class="kb-ok flex items-center justify-between gap-3">
+						<span class="font-medium">{m.paste_success()}</span>
+						<span class="kb-mono text-xs">{formatBytes(createdPaste.size_bytes)}</span>
+					</div>
+
+					<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
+						<div>
+							<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.paste_id()}</span>
+							<span class="kb-mono font-semibold" style="color: var(--ink);">{createdPaste.id}</span>
+						</div>
+						<div>
+							<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.expires_at()}</span>
+							<span class="kb-mono" style="color: var(--ink-muted);">
+								{formatTimestamp(createdPaste.expires_at)}
+							</span>
+						</div>
+						{#if createdPaste.available_at}
+							<div>
+								<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.available_at()}</span>
+								<span class="kb-mono" style="color: var(--ink-muted);">
+									{formatTimestamp(createdPaste.available_at)}
 								</span>
-								<div class="flex gap-1.5">
-									<input
-										readonly
-										type="text"
-										value={`${window.location.origin}/view?id=${createdPaste.id}`}
-										class="flex-1 bg-black border border-zinc-800 rounded px-2.5 py-1.5 text-xs font-mono text-zinc-300 outline-none focus:border-zinc-700"
-									/>
-									<button
-										onclick={() => copyPasteLink(createdPaste.id)}
-										class="px-3 py-1.5 bg-white hover:bg-zinc-200 text-black rounded text-xs font-mono font-bold tracking-wider cursor-pointer select-none transition-none"
-									>
-										{pasteCopied ? m.btn_copied() : m.btn_copy_link()}
-									</button>
-								</div>
 							</div>
-						</div>
+						{/if}
+						{#if createdPaste.filename}
+							<div class="col-span-2 sm:col-span-3">
+								<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.label_filename()}</span>
+								<span class="kb-mono break-all" style="color: var(--ink);">
+									{createdPaste.filename}
+								</span>
+							</div>
+						{/if}
+					</div>
 
-						<!-- Action triggers -->
+					<div class="flex gap-2">
+						<input
+							readonly
+							type="text"
+							aria-label="Shareable link"
+							value={`${window.location.origin}/view?id=${createdPaste.id}`}
+							class="kb-input flex-1"
+						/>
 						<button
-							onclick={resetCreatedPasteState}
-							class="w-full bg-zinc-900 hover:bg-zinc-850 border border-zinc-800 text-white py-2 rounded text-xs font-mono font-bold uppercase tracking-wider cursor-pointer text-center transition-none"
+							type="button"
+							onclick={() => copyPasteLink(createdPaste!.id)}
+							class="kb-btn-primary shrink-0"
 						>
-							{m.btn_create_another()}
+							{pasteCopied ? m.btn_copied() : m.btn_copy_link()}
 						</button>
 					</div>
-				{/if}
-			</div>
+
+					<button type="button" onclick={resetState} class="kb-btn-secondary w-full py-2">
+						{m.btn_create_another()}
+					</button>
+				</div>
+			{/if}
 		</div>
 	</main>
 
-	<!-- Footer branding -->
-	<footer class="w-full max-w-3xl mx-auto mt-4 flex flex-col sm:flex-row items-center justify-between border-t border-zinc-900 pt-3 text-[9px] text-zinc-650 font-mono tracking-widest uppercase select-none gap-2">
-		<div class="flex items-center gap-3">
-			<span>© 2026 ZIGBIN LABS</span>
-			<a href="https://jhoan.dev/" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-white transition-none">PORTFOLIO</a>
-			<a href="https://github.com/jhovadev/zigbin" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-white transition-none">BACKEND</a>
-			<a href="https://github.com/jhovadev/Zigbin-client" target="_blank" rel="noopener noreferrer" class="text-zinc-500 hover:text-white transition-none">FRONTEND</a>
-		</div>
-		<div class="flex items-center gap-1 select-none text-zinc-500">
-			<span>MADE WITH</span>
-			<span>SVELTE 5 & ZIG</span>
-		</div>
+	<footer
+		class="kb-container pt-4 mt-4 flex items-center justify-between text-xs"
+		style="color: var(--ink-subtle); border-top: 1px solid var(--border);"
+	>
+		<span class="kb-mono">kawaiibin</span>
+		<span>{m.app_subtitle()}</span>
 	</footer>
 </div>

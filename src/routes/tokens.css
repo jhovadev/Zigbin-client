@@ -1,0 +1,28 @@
+/* Hallmark · v2.0.0 · genre: modern-minimal · scope: app · theme: kawaiibin-obsidian */
+/* Critique: Obsidian utilitarian tool surface with single sakura accent, zero clutter, and instant focus states. */
+
+:root {
+	--bg: #09090b;
+	--surface: #111114;
+	--surface-subtle: #16161a;
+	--border: #232329;
+	--border-strong: #34343d;
+	--ink: #f4f4f5;
+	--ink-muted: #9ca3af;
+	--ink-subtle: #6b7280;
+	--accent: #f472b6;
+	--accent-ink: #09090b;
+	--accent-hover: #f9a8d4;
+	--danger: #f87171;
+	--danger-bg: #2a1215;
+	--danger-border: #5c2026;
+	--ok: #34d399;
+	--ok-bg: #0d261f;
+	--ok-border: #1b4d3e;
+
+	--font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+	--radius: 8px;
+	--radius-sm: 6px;
+}

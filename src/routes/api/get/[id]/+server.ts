@@ -2,9 +2,12 @@ import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
 
+const MAX_INLINE_PREVIEW_BYTES = 512 * 1024; // 512 KiB
+
 export const GET: RequestHandler = async ({ params, url, request }) => {
 	const { id } = params;
 	const password = url.searchParams.get('pw') || request.headers.get('X-Password');
+	const isDownload = url.searchParams.get('download') === '1';
 
 	try {
 		const headers: Record<string, string> = {};
@@ -13,85 +16,115 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		}
 
 		const backendUrl = env.BACKEND_URL || 'http://127.0.0.1:5882';
-		const response = await fetch(`${backendUrl}/p/${id}`, {
+		const response = await fetch(`${backendUrl}/p/${encodeURIComponent(id)}`, {
 			method: 'GET',
 			headers
 		});
 
 		const filename = response.headers.get('X-Filename');
+		const sizeStr = response.headers.get('X-File-Size');
+		const sizeBytes = sizeStr ? Number(sizeStr) : 0;
+		const expiresAt = response.headers.get('X-Expires-At');
+		const createdAt = response.headers.get('X-Created-At');
 
-		// Handle specific status codes returned by the Zig backend
 		if (response.status === 200) {
+			// Direct streaming download for files or explicit ?download=1
+			if (isDownload) {
+				const outHeaders = new Headers();
+				outHeaders.set(
+					'Content-Type',
+					response.headers.get('Content-Type') || 'application/octet-stream'
+				);
+				outHeaders.set(
+					'Content-Disposition',
+					response.headers.get('Content-Disposition') ||
+						`attachment; filename="${filename || `kawaiibin_${id}.txt`}"`
+				);
+				if (sizeStr) outHeaders.set('X-File-Size', sizeStr);
+				outHeaders.set('X-Content-Type-Options', 'nosniff');
+
+				return new Response(response.body, {
+					status: 200,
+					headers: outHeaders
+				});
+			}
+
+			// For files or large payloads, cancel stream immediately and return metadata
+			if (filename || sizeBytes > MAX_INLINE_PREVIEW_BYTES) {
+				await response.body?.cancel();
+				return json({
+					status: 'success',
+					is_file: true,
+					filename: filename || `kawaiibin_${id}.bin`,
+					size_bytes: sizeBytes,
+					expires_at: expiresAt ? Number(expiresAt) : null,
+					created_at: createdAt ? Number(createdAt) : null
+				});
+			}
+
 			const content = await response.text();
 			return json({
 				status: 'success',
+				is_file: false,
 				content,
-				filename: filename || null
+				filename: null,
+				size_bytes: sizeBytes || content.length,
+				expires_at: expiresAt ? Number(expiresAt) : null,
+				created_at: createdAt ? Number(createdAt) : null
 			});
 		}
 
 		if (response.status === 401) {
-			return json({
-				status: 'protected',
-				message: 'This paste is password-protected'
-			}, { status: 200 }); // Return 200 so the client can prompt the user for password
+			return json({ status: 'protected', message: 'Password required' }, { status: 200 });
 		}
 
 		if (response.status === 403) {
-			return json({
-				status: 'error',
-				error_type: 'invalid_password',
-				message: 'Invalid password'
-			}, { status: 200 });
+			return json(
+				{ status: 'error', error_type: 'invalid_password', message: 'Invalid password' },
+				{ status: 200 }
+			);
 		}
 
 		if (response.status === 410) {
-			return json({
-				status: 'error',
-				error_type: 'expired',
-				message: 'Paste has expired'
-			}, { status: 200 });
+			return json(
+				{ status: 'error', error_type: 'expired', message: 'Expired and deleted' },
+				{ status: 200 }
+			);
 		}
 
 		if (response.status === 425) {
-			// Parse response to find available_at
-			try {
-				const body = await response.json();
-				return json({
+			const body = await response.json().catch(() => ({}));
+			return json(
+				{
 					status: 'error',
 					error_type: 'early',
-					message: 'Paste is not yet available',
+					message: 'Not yet available',
 					available_at: body.available_at
-				}, { status: 200 });
-			} catch {
-				return json({
-					status: 'error',
-					error_type: 'early',
-					message: 'Paste is not yet available'
-				}, { status: 200 });
-			}
+				},
+				{ status: 200 }
+			);
 		}
 
 		if (response.status === 404) {
-			return json({
-				status: 'error',
-				error_type: 'not_found',
-				message: 'Paste not found'
-			}, { status: 200 });
+			return json(
+				{ status: 'error', error_type: 'not_found', message: 'Not found' },
+				{ status: 200 }
+			);
 		}
 
-		// Catch all other non-200 responses
 		const errorText = await response.text();
-		return json({
-			status: 'error',
-			message: `Backend error (${response.status}): ${errorText || response.statusText}`
-		}, { status: 200 });
-
+		return json(
+			{
+				status: 'error',
+				message: `Backend error (${response.status}): ${errorText || response.statusText}`
+			},
+			{ status: 200 }
+		);
 	} catch (err: any) {
 		console.error(`Error retrieving paste ${id} in proxy:`, err);
-		return json({
-			status: 'error',
-			message: err.message || 'Internal server error'
-		}, { status: 200 });
+		return json(
+			{ status: 'error', message: err.message || 'Internal server error' },
+			{ status: 200 }
+		);
 	}
 };
