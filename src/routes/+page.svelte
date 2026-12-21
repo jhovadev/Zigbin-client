@@ -3,6 +3,7 @@
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 
 	const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5 GiB
+	const CHUNK_THRESHOLD = 400 * 1024; // 400 KiB (safe under Nginx 1MB / SvelteKit 512KB / Vercel 4.5MB)
 
 	// --- App State ---
 	let isUploading = $state(false);
@@ -81,7 +82,7 @@
 		if (fileInput) fileInput.value = '';
 	}
 
-	function handleCreate(e: Event) {
+	async function handleCreate(e: Event) {
 		e.preventDefault();
 		if (!canSubmit) return;
 
@@ -95,55 +96,95 @@
 		pasteError = '';
 		createdPaste = null;
 
-		const body: Blob | string = selectedFile ?? content;
-		const xhr = new XMLHttpRequest();
-		xhr.open('POST', '/api/create', true);
-
-		xhr.setRequestHeader(
-			'Content-Type',
-			selectedFile ? selectedFile.type || 'application/octet-stream' : 'text/plain; charset=utf-8'
-		);
-		if (selectedFile) {
-			xhr.setRequestHeader('X-Filename', selectedFile.name);
-		}
-		if (password.trim()) {
-			xhr.setRequestHeader('X-Password', password.trim());
-		}
-		const delayNum = Number(delayMs);
-		if (delayNum > 0) {
-			xhr.setRequestHeader('X-Delay-Ms', String(delayNum));
-		}
-
-		xhr.upload.onprogress = (ev) => {
-			if (ev.lengthComputable && ev.total > 0) {
-				uploadProgress = Math.round((ev.loaded / ev.total) * 100);
-			}
-		};
-
-		xhr.onload = () => {
+		const payload: Blob = selectedFile ?? new Blob([content], { type: 'text/plain; charset=utf-8' });
+		if (payload.size > MAX_FILE_SIZE) {
 			isUploading = false;
-			try {
-				const data = JSON.parse(xhr.responseText);
-				if (xhr.status === 201 && data.status === 'created') {
+			pasteError = 'Payload exceeds 5 GB limit';
+			return;
+		}
+
+		const headers: Record<string, string> = {
+			'Content-Type': selectedFile
+				? selectedFile.type || 'application/octet-stream'
+				: 'text/plain; charset=utf-8'
+		};
+		if (selectedFile) headers['X-Filename'] = selectedFile.name;
+		if (password.trim()) headers['X-Password'] = password.trim();
+		const delayNum = Number(delayMs);
+		if (delayNum > 0) headers['X-Delay-Ms'] = String(delayNum);
+
+		try {
+			if (payload.size <= CHUNK_THRESHOLD) {
+				const res = await fetch('/api/create', {
+					method: 'POST',
+					headers,
+					body: payload
+				});
+				const data = await res.json();
+				if (res.status === 201 && data.status === 'created') {
+					uploadProgress = 100;
 					createdPaste = data;
 					content = '';
 					clearFile();
 					password = '';
 					delayMs = '0';
 				} else {
-					pasteError = data.message || 'Upload failed';
+					pasteError = data.message || `Upload failed (${res.status})`;
 				}
-			} catch {
-				pasteError = `Upload failed (${xhr.status})`;
+				return;
 			}
-		};
 
-		xhr.onerror = () => {
+			// Chunked upload for payloads > 400 KiB (bypasses proxy 1MB/4.5MB limits up to 5 GB)
+			const initRes = await fetch('/api/create?action=init', {
+				method: 'POST',
+				headers
+			});
+			const initData = await initRes.json();
+			if (!initRes.ok || !initData.id) {
+				pasteError = initData.message || `Failed to initialize upload (${initRes.status})`;
+				return;
+			}
+
+			const uploadId: string = initData.id;
+			const chunkSize: number = initData.chunk_size || CHUNK_THRESHOLD;
+			const totalChunks = Math.max(1, Math.ceil(payload.size / chunkSize));
+
+			for (let i = 0; i < totalChunks; i++) {
+				const start = i * chunkSize;
+				const end = Math.min(start + chunkSize, payload.size);
+				const slice = payload.slice(start, end);
+				const isFinal = i === totalChunks - 1 ? '1' : '0';
+
+				const chunkRes = await fetch(
+					`/api/create?action=chunk&id=${encodeURIComponent(uploadId)}&index=${i}&final=${isFinal}`,
+					{
+						method: 'POST',
+						headers: { 'Content-Type': 'application/octet-stream' },
+						body: slice
+					}
+				);
+				const chunkData = await chunkRes.json();
+
+				if (!chunkRes.ok) {
+					pasteError = chunkData.message || `Chunk ${i} failed (${chunkRes.status})`;
+					return;
+				}
+
+				uploadProgress = Math.round(((i + 1) / totalChunks) * 100);
+
+				if (isFinal === '1' && chunkData.status === 'created') {
+					createdPaste = chunkData;
+					content = '';
+					clearFile();
+					password = '';
+					delayMs = '0';
+				}
+			}
+		} catch (err: any) {
+			pasteError = err.message || 'Connection lost';
+		} finally {
 			isUploading = false;
-			pasteError = 'Connection lost';
-		};
-
-		xhr.send(body);
+		}
 	}
 
 	function copyPasteLink(id: string) {
