@@ -133,7 +133,7 @@
 	<meta name="description" content={m.app_subtitle()} />
 </svelte:head>
 
-<div class="kb-shell">
+<div class="kb-shell justify-center">
 	<header class="kb-container flex items-center justify-between gap-4 pb-4">
 		<div class="flex items-baseline gap-3 min-w-0">
 			<a
@@ -176,7 +176,7 @@
 		</nav>
 	</header>
 
-	<main class="kb-container flex-1 flex flex-col justify-center">
+	<main class="kb-container">
 		<div class="kb-panel p-4 sm:p-5">
 			{#if !retrievedItem}
 				<form onsubmit={handleRetrieve} class="space-y-4">
@@ -244,6 +244,36 @@
 						</div>
 					{/if}
 				</form>
+			{:else if retrievedItem.is_file}
+				<div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+					<div class="min-w-0">
+						<div class="text-sm font-medium kb-mono truncate" style="color: var(--ink);">
+							{retrievedItem.filename || `kawaiibin_${retrieveId}.bin`}
+						</div>
+						<div class="text-xs kb-mono mt-1" style="color: var(--ink-muted);">
+							{retrieveId} · {formatBytes(retrievedItem.size_bytes)}
+							{#if retrievedItem.expires_at}
+								<span> · {m.expires_at()} {formatTimestamp(retrievedItem.expires_at)}</span>
+							{/if}
+						</div>
+					</div>
+					<div class="flex items-center gap-2 shrink-0">
+						<a href={getDownloadUrl()} download class="kb-btn-primary">
+							Download
+						</a>
+						<button
+							type="button"
+							onclick={() => {
+								retrievedItem = null;
+								retrieveId = '';
+								retrievePassword = '';
+							}}
+							class="kb-btn-secondary"
+						>
+							Close
+						</button>
+					</div>
+				</div>
 			{:else}
 				<div class="space-y-3">
 					<div
@@ -252,18 +282,13 @@
 					>
 						<div class="flex items-center gap-3 text-xs kb-mono min-w-0">
 							<span class="font-semibold" style="color: var(--ink);">{retrieveId}</span>
-							{#if retrievedItem.filename}
-								<span class="truncate" style="color: var(--ink-muted);">
-									{retrievedItem.filename}
-								</span>
-							{/if}
 							<span style="color: var(--ink-subtle);">
 								{formatBytes(retrievedItem.size_bytes)}
 							</span>
 						</div>
 
 						<div class="flex items-center gap-1.5">
-							{#if !retrievedItem.is_file && retrievedItem.content !== undefined}
+							{#if retrievedItem.content !== undefined}
 								<button type="button" onclick={copyContent} class="kb-btn-secondary">
 									{copied ? m.btn_copied() : 'Copy'}
 								</button>
@@ -279,63 +304,32 @@
 									retrievePassword = '';
 								}}
 								class="kb-btn-secondary"
-								aria-label="Close"
 							>
 								Close
 							</button>
 						</div>
 					</div>
 
-					{#if retrievedItem.is_file}
+					<div
+						class="flex max-h-[420px] rounded-[var(--radius-sm)] overflow-auto"
+						style="background: var(--bg); border: 1px solid var(--border);"
+					>
 						<div
-							class="p-6 rounded-[var(--radius-sm)] flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-							style="background: var(--bg); border: 1px solid var(--border);"
+							aria-hidden="true"
+							class="py-3 px-2.5 text-right select-none kb-mono text-xs leading-5 shrink-0"
+							style="background: var(--surface); color: var(--ink-subtle); border-right: 1px solid var(--border); min-width: 2.75rem;"
 						>
-							<div class="min-w-0">
-								<div class="text-sm font-medium kb-mono truncate" style="color: var(--ink);">
-									{retrievedItem.filename || `kawaiibin_${retrieveId}.bin`}
-								</div>
-								<div class="text-xs kb-mono mt-1" style="color: var(--ink-muted);">
-									{formatBytes(retrievedItem.size_bytes)}
-									{#if retrievedItem.expires_at}
-										<span> · {m.expires_at()} {formatTimestamp(retrievedItem.expires_at)}</span>
-									{/if}
-								</div>
-							</div>
-							<a href={getDownloadUrl()} download class="kb-btn-primary shrink-0">
-								Download file
-							</a>
+							{#each Array(Math.min(Math.max(1, lineCount), 500)) as _, i}
+								<div class="h-5">{i + 1}</div>
+							{/each}
 						</div>
-					{:else}
-						<div
-							class="flex max-h-[420px] rounded-[var(--radius-sm)] overflow-auto"
-							style="background: var(--bg); border: 1px solid var(--border);"
-						>
-							<div
-								aria-hidden="true"
-								class="py-3 px-2.5 text-right select-none kb-mono text-xs leading-5 shrink-0"
-								style="background: var(--surface); color: var(--ink-subtle); border-right: 1px solid var(--border); min-width: 2.75rem;"
-							>
-								{#each Array(Math.min(Math.max(1, lineCount), 500)) as _, i}
-									<div class="h-5">{i + 1}</div>
-								{/each}
-							</div>
-							<pre
-								class="flex-1 p-3 kb-mono text-[13px] leading-5 overflow-x-auto whitespace-pre"
-								style="color: var(--ink);"
-							>{retrievedItem.content}</pre>
-						</div>
-					{/if}
+						<pre
+							class="flex-1 p-3 kb-mono text-[13px] leading-5 overflow-x-auto whitespace-pre"
+							style="color: var(--ink);"
+						>{retrievedItem.content}</pre>
+					</div>
 				</div>
 			{/if}
 		</div>
 	</main>
-
-	<footer
-		class="kb-container pt-4 mt-4 flex items-center justify-between text-xs"
-		style="color: var(--ink-subtle); border-top: 1px solid var(--border);"
-	>
-		<span class="kb-mono">kawaiibin</span>
-		<span>{m.app_subtitle()}</span>
-	</footer>
 </div>

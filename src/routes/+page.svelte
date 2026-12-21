@@ -2,6 +2,8 @@
 	import { m } from '$lib/paraglide/messages.js';
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 
+	const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5 GiB
+
 	// --- App State ---
 	let isUploading = $state(false);
 	let uploadProgress = $state(0);
@@ -52,23 +54,26 @@
 		});
 	}
 
+	function attachFile(file: File | undefined) {
+		if (!file) return;
+		if (file.size > MAX_FILE_SIZE) {
+			pasteError = 'File exceeds 5 GB limit';
+			clearFile();
+			return;
+		}
+		selectedFile = file;
+		pasteError = '';
+	}
+
 	function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
-		const file = input.files?.[0];
-		if (file) {
-			selectedFile = file;
-			pasteError = '';
-		}
+		attachFile(input.files?.[0]);
 	}
 
 	function handleDrop(e: DragEvent) {
 		e.preventDefault();
 		isDragging = false;
-		const file = e.dataTransfer?.files?.[0];
-		if (file) {
-			selectedFile = file;
-			pasteError = '';
-		}
+		attachFile(e.dataTransfer?.files?.[0]);
 	}
 
 	function clearFile() {
@@ -79,6 +84,11 @@
 	function handleCreate(e: Event) {
 		e.preventDefault();
 		if (!canSubmit) return;
+
+		if (selectedFile && selectedFile.size > MAX_FILE_SIZE) {
+			pasteError = 'File exceeds 5 GB limit';
+			return;
+		}
 
 		isUploading = true;
 		uploadProgress = 0;
@@ -157,7 +167,7 @@
 	<meta name="description" content={m.app_subtitle()} />
 </svelte:head>
 
-<div class="kb-shell">
+<div class="kb-shell justify-center">
 	<header class="kb-container flex items-center justify-between gap-4 pb-4">
 		<div class="flex items-baseline gap-3 min-w-0">
 			<a
@@ -200,11 +210,10 @@
 		</nav>
 	</header>
 
-	<main class="kb-container flex-1 flex flex-col justify-center">
+	<main class="kb-container">
 		<div class="kb-panel p-4 sm:p-5">
 			{#if !createdPaste}
 				<form onsubmit={handleCreate} class="space-y-4">
-					<!-- Text or File Dropzone -->
 					<div
 						role="region"
 						aria-label="Paste or file dropzone"
@@ -257,9 +266,9 @@
 
 						<div
 							class="px-3 py-2 flex items-center justify-between gap-3 text-xs"
-							style="background: var(--surface); border-top: 1px solid var(--border); color: var(--ink-muted);"
+							style="background: var(--surface); border-top: 1px solid var(--border); color: var(--ink-subtle);"
 						>
-							<span>{m.app_subtitle()}</span>
+							<span class="kb-mono">max 5 GB</span>
 							<label class="kb-btn-secondary cursor-pointer">
 								<input
 									bind:this={fileInput}
@@ -267,12 +276,11 @@
 									onchange={handleFileSelect}
 									class="sr-only"
 								/>
-								<span>Attach file</span>
+								<span>{selectedFile ? 'Replace file' : 'Attach file'}</span>
 							</label>
 						</div>
 					</div>
 
-					<!-- Only Security & Delay (< 24h) configuration -->
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<div>
 							<label for="password" class="kb-label">
@@ -404,12 +412,4 @@
 			{/if}
 		</div>
 	</main>
-
-	<footer
-		class="kb-container pt-4 mt-4 flex items-center justify-between text-xs"
-		style="color: var(--ink-subtle); border-top: 1px solid var(--border);"
-	>
-		<span class="kb-mono">kawaiibin</span>
-		<span>{m.app_subtitle()}</span>
-	</footer>
 </div>
