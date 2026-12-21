@@ -21,7 +21,15 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 			headers
 		});
 
-		const filename = response.headers.get('X-Filename');
+		const rawFilename = response.headers.get('X-Filename');
+		let filename = rawFilename;
+		if (rawFilename) {
+			try {
+				filename = decodeURIComponent(rawFilename);
+			} catch {
+				filename = rawFilename;
+			}
+		}
 		const sizeStr = response.headers.get('X-File-Size');
 		const sizeBytes = sizeStr ? Number(sizeStr) : 0;
 		const expiresAt = response.headers.get('X-Expires-At');

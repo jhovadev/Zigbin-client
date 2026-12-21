@@ -108,7 +108,7 @@
 				? selectedFile.type || 'application/octet-stream'
 				: 'text/plain; charset=utf-8'
 		};
-		if (selectedFile) headers['X-Filename'] = selectedFile.name;
+		if (selectedFile) headers['X-Filename'] = encodeURIComponent(selectedFile.name);
 		if (password.trim()) headers['X-Password'] = password.trim();
 		const delayNum = Number(delayMs);
 		if (delayNum > 0) headers['X-Delay-Ms'] = String(delayNum);

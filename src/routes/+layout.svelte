@@ -5,12 +5,16 @@
 	import { page } from '$app/state';
 	import { locales, localizeHref } from '$lib/paraglide/runtime';
 	import favicon from '$lib/assets/favicon.svg';
+	import KawaiicatsBg from '$lib/components/KawaiiCatsBg.svelte';
 
 	let { children } = $props();
 </script>
 
 <svelte:head><link rel="icon" href={favicon} /></svelte:head>
-{@render children()}
+<KawaiicatsBg />
+<div class="relative z-10">
+	{@render children()}
+</div>
 
 <div style="display:none">
 	{#each locales as locale (locale)}
