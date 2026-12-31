@@ -3,12 +3,27 @@ html,
 body {
 	background-color: var(--bg);
 	color: var(--ink);
-	font-family: var(--font-sans);
+	font-family: var(--font-mono);
 	margin: 0;
 	padding: 0;
 	min-height: 100vh;
 	overflow-x: clip;
 	-webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+::selection {
+	background: var(--accent);
+	color: var(--accent-ink);
+}
+
+a {
+	color: inherit;
 }
 
 :focus-visible {
@@ -23,5 +38,6 @@ body {
 		animation-duration: 0.01ms !important;
 		animation-iteration-count: 1 !important;
 		transition-duration: 0.01ms !important;
+		scroll-behavior: auto !important;
 	}
 }

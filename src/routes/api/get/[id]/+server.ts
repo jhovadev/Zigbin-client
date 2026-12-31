@@ -16,7 +16,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		}
 
 		const backendUrl = env.BACKEND_URL || 'http://127.0.0.1:5882';
-		const response = await fetch(`${backendUrl}/p/${encodeURIComponent(id)}`, {
+		const consume = isDownload ? '1' : '0';
+		const response = await fetch(`${backendUrl}/p/${encodeURIComponent(id)}?download=${consume}`, {
 			method: 'GET',
 			headers
 		});
@@ -34,6 +35,9 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		const sizeBytes = sizeStr ? Number(sizeStr) : 0;
 		const expiresAt = response.headers.get('X-Expires-At');
 		const createdAt = response.headers.get('X-Created-At');
+		const kind = response.headers.get('X-Kind');
+		const maxDownloads = response.headers.get('X-Max-Downloads');
+		const downloadCount = response.headers.get('X-Download-Count');
 
 		if (response.status === 200) {
 			// Direct streaming download for files or explicit ?download=1
@@ -66,7 +70,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 					filename: filename || `kawaiibin_${id}.bin`,
 					size_bytes: sizeBytes,
 					expires_at: expiresAt ? Number(expiresAt) : null,
-					created_at: createdAt ? Number(createdAt) : null
+					created_at: createdAt ? Number(createdAt) : null,
+					kind: kind || 'file',
+					max_downloads: maxDownloads ? Number(maxDownloads) : null,
+					download_count: downloadCount ? Number(downloadCount) : null
 				});
 			}
 
@@ -78,7 +85,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				filename: null,
 				size_bytes: sizeBytes || content.length,
 				expires_at: expiresAt ? Number(expiresAt) : null,
-				created_at: createdAt ? Number(createdAt) : null
+				created_at: createdAt ? Number(createdAt) : null,
+				kind: kind || 'text',
+				max_downloads: maxDownloads ? Number(maxDownloads) : null,
+				download_count: downloadCount ? Number(downloadCount) : null
 			});
 		}
 
@@ -94,8 +104,10 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		}
 
 		if (response.status === 410) {
+			const body = await response.json().catch(() => ({} as any));
+			const msg = body?.message || 'Expired and deleted';
 			return json(
-				{ status: 'error', error_type: 'expired', message: 'Expired and deleted' },
+				{ status: 'error', error_type: 'expired', message: msg },
 				{ status: 200 }
 			);
 		}

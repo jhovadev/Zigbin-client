@@ -1,165 +1,170 @@
-<!-- Subtle anime kawaii cats background layer -->
-<div
-	aria-hidden="true"
-	class="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none"
->
-	<!-- Top-left peeking anime neko -->
-	<svg
-		viewBox="0 0 180 160"
-		class="kb-cat kb-cat-1 absolute -top-2 left-4 sm:left-10 w-32 sm:w-40 h-auto"
-		fill="none"
-	>
-		<!-- Ears -->
-		<path
-			d="M36 68 L26 22 L66 48 Z"
-			fill="var(--surface)"
-			stroke="var(--accent)"
-			stroke-width="2"
-			stroke-linejoin="round"
-		/>
-		<path d="M36 58 L32 33 L55 48 Z" fill="var(--accent)" opacity="0.28" />
-		<path
-			d="M144 68 L154 22 L114 48 Z"
-			fill="var(--surface)"
-			stroke="var(--accent)"
-			stroke-width="2"
-			stroke-linejoin="round"
-		/>
-		<path d="M144 58 L148 33 L125 48 Z" fill="var(--accent)" opacity="0.28" />
-		<!-- Head -->
-		<ellipse
-			cx="90"
-			cy="88"
-			rx="58"
-			ry="46"
-			fill="var(--surface)"
-			stroke="var(--accent)"
-			stroke-width="2"
-		/>
-		<!-- Anime eyes -->
-		<ellipse cx="66" cy="84" rx="8" ry="10" fill="var(--ink)" />
-		<circle cx="63" cy="80" r="3" fill="var(--accent)" />
-		<circle cx="68" cy="88" r="1.5" fill="var(--ink-muted)" />
-		<ellipse cx="114" cy="84" rx="8" ry="10" fill="var(--ink)" />
-		<circle cx="111" cy="80" r="3" fill="var(--accent)" />
-		<circle cx="116" cy="88" r="1.5" fill="var(--ink-muted)" />
-		<!-- Blush -->
-		<ellipse cx="50" cy="96" rx="8" ry="4" fill="var(--accent)" opacity="0.35" />
-		<ellipse cx="130" cy="96" rx="8" ry="4" fill="var(--accent)" opacity="0.35" />
-		<!-- Cute ":3" mouth -->
-		<path
-			d="M82 97 Q86 103 90 97 Q94 103 98 97"
-			stroke="var(--accent)"
-			stroke-width="2"
-			stroke-linecap="round"
-			fill="none"
-		/>
-		<polygon points="88,92 92,92 90,95" fill="var(--accent)" />
-		<!-- Whiskers -->
-		<path d="M22 86 L42 90 M20 96 L42 96" stroke="var(--ink-subtle)" stroke-width="1.5" stroke-linecap="round" />
-		<path d="M158 86 L138 90 M160 96 L138 96" stroke="var(--ink-subtle)" stroke-width="1.5" stroke-linecap="round" />
-		<!-- Sparkles -->
-		<path d="M158 46 L160 52 L166 54 L160 56 L158 62 L156 56 L150 54 L156 52 Z" fill="var(--accent)" opacity="0.6" />
-	</svg>
+<script lang="ts">
+	// Dithered/kawaii cat atmosphere with remote images (Cataas) + local fallbacks.
+	// Images are decorative only and never block the upload/retrieve flow.
+	const cats = [
+		{
+			src: 'https://cataas.com/cat/cute?width=420&height=560',
+			alt: '',
+			className: 'kb-cat kb-cat-a',
+			label: 'cute cat'
+		},
+		{
+			src: 'https://cataas.com/cat/says/meow?fontSize=40&fontColor=%23ff9ecf&width=360&height=260',
+			alt: '',
+			className: 'kb-cat kb-cat-b',
+			label: 'meow'
+		}
+	];
+	let failed = $state<Record<number, boolean>>({});
+</script>
 
-	<!-- Bottom-right sleeping curled-up anime neko -->
-	<svg
-		viewBox="0 0 200 140"
-		class="kb-cat kb-cat-2 absolute bottom-3 right-4 sm:right-12 w-36 sm:w-44 h-auto"
-		fill="none"
-	>
-		<!-- Tail -->
-		<path
-			d="M154 104 Q186 100 182 76 Q178 62 164 68"
-			stroke="var(--accent)"
-			stroke-width="6"
-			stroke-linecap="round"
-			opacity="0.55"
-		/>
-		<!-- Curled body -->
-		<ellipse
-			cx="106"
-			cy="96"
-			rx="54"
-			ry="30"
-			fill="var(--surface)"
-			stroke="var(--accent)"
-			stroke-width="2"
-		/>
-		<!-- Head -->
-		<circle
-			cx="66"
-			cy="80"
-			r="30"
-			fill="var(--surface)"
-			stroke="var(--accent)"
-			stroke-width="2"
-		/>
-		<!-- Ears -->
-		<path d="M44 60 L40 34 L62 50 Z" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />
-		<path d="M72 50 L92 34 L90 60 Z" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />
-		<!-- Closed happy eyes -->
-		<path d="M51 78 Q56 83 61 78" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" />
-		<path d="M71 78 Q76 83 81 78" stroke="var(--ink)" stroke-width="2" stroke-linecap="round" />
-		<!-- Blush -->
-		<ellipse cx="47" cy="86" rx="5" ry="2.5" fill="var(--accent)" opacity="0.4" />
-		<ellipse cx="85" cy="86" rx="5" ry="2.5" fill="var(--accent)" opacity="0.4" />
-		<!-- Zzz -->
-		<text x="20" y="42" fill="var(--accent)" font-size="13" font-family="var(--font-mono)" opacity="0.65">z</text>
-		<text x="10" y="28" fill="var(--accent)" font-size="10" font-family="var(--font-mono)" opacity="0.45">z</text>
-	</svg>
+<div aria-hidden="true" class="kb-bg-layer">
+	<div class="kb-bg-dither"></div>
+	<div class="kb-bg-scanlines"></div>
 
-	<!-- Bottom-left tiny sitting neko -->
-	<svg
-		viewBox="0 0 120 130"
-		class="kb-cat kb-cat-3 hidden md:block absolute bottom-6 left-8 w-24 h-auto"
-		fill="none"
-	>
-		<path d="M36 50 L30 22 L54 38 Z" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />
-		<path d="M84 50 L90 22 L66 38 Z" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" />
-		<ellipse cx="60" cy="94" rx="26" ry="24" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" />
-		<circle cx="60" cy="58" r="24" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" />
-		<circle cx="51" cy="56" r="3.5" fill="var(--ink)" />
-		<circle cx="69" cy="56" r="3.5" fill="var(--ink)" />
-		<circle cx="50" cy="54.5" r="1.2" fill="var(--accent)" />
-		<circle cx="68" cy="54.5" r="1.2" fill="var(--accent)" />
-		<path d="M55 64 Q60 68 65 64" stroke="var(--accent)" stroke-width="1.8" stroke-linecap="round" />
-		<path d="M86 106 Q106 102 102 82" stroke="var(--accent)" stroke-width="3" stroke-linecap="round" />
-	</svg>
+	{#each cats as cat, i}
+		{#if !failed[i]}
+			<figure class={cat.className}>
+				<div class="kb-cat-frame">
+					<img
+						src={cat.src}
+						alt={cat.alt}
+						loading="lazy"
+						decoding="async"
+						referrerpolicy="no-referrer"
+						onerror={() => (failed[i] = true)}
+						class="kb-cat-img"
+					/>
+				</div>
+				<figcaption class="kb-cat-cap">⌗ {cat.label}</figcaption>
+			</figure>
+		{/if}
+	{/each}
+
+	<!-- ASCII fallback cat (always present, subtle) -->
+	<pre class="kb-ascii-float"> /\_/\ 
+( o.o )  &lt; 24h
+ &gt; ^ &lt;</pre>
 </div>
 
 <style>
+	.kb-bg-layer {
+		position: fixed;
+		inset: 0;
+		pointer-events: none;
+		z-index: 0;
+		overflow: clip;
+	}
+
+	.kb-bg-dither {
+		position: absolute;
+		inset: 0;
+		background-image:
+			radial-gradient(circle at 1px 1px, var(--bg-dot) 1px, transparent 1px),
+			linear-gradient(45deg, rgba(255, 158, 207, 0.025) 25%, transparent 25%, transparent 75%, rgba(255, 158, 207, 0.025) 75%);
+		background-size: 6px 6px, 8px 8px;
+		opacity: 0.9;
+	}
+
+	.kb-bg-scanlines {
+		position: absolute;
+		inset: 0;
+		background: repeating-linear-gradient(
+			0deg,
+			rgba(0, 0, 0, 0) 0px,
+			rgba(0, 0, 0, 0) 2px,
+			rgba(0, 0, 0, 0.08) 2px,
+			rgba(0, 0, 0, 0.08) 4px
+		);
+		opacity: 0.35;
+	}
+
 	.kb-cat {
-		opacity: 0.24;
+		position: absolute;
+		margin: 0;
+		padding: 0.35rem;
+		background: rgba(17, 19, 15, 0.72);
+		border: 1px solid var(--border);
+		box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.55);
+		backdrop-filter: blur(1px);
 	}
 
-	.kb-cat-1 {
-		animation: kb-float 7s ease-in-out infinite;
+	.kb-cat-frame {
+		border: 1px solid var(--border);
+		background: #0a0c09;
+		overflow: hidden;
 	}
 
-	.kb-cat-2 {
-		animation: kb-float 9s ease-in-out infinite reverse;
+	.kb-cat-img {
+		display: block;
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+		filter: grayscale(100%) contrast(145%) brightness(0.82);
+		mix-blend-mode: screen;
+		opacity: 0.72;
+		image-rendering: pixelated;
 	}
 
-	.kb-cat-3 {
-		animation: kb-float 8s ease-in-out infinite;
+	.kb-cat-cap {
+		margin-top: 0.25rem;
+		font-family: var(--font-mono);
+		font-size: 0.58rem;
+		color: var(--ink-subtle);
+		letter-spacing: 0.02em;
 	}
 
-	@keyframes kb-float {
-		0%,
-		100% {
-			transform: translateY(0px);
+	.kb-cat-a {
+		top: 0.75rem;
+		right: 0.75rem;
+		width: min(22vw, 210px);
+	}
+
+	.kb-cat-a .kb-cat-frame {
+		aspect-ratio: 4 / 5;
+	}
+
+	.kb-cat-b {
+		left: 0.75rem;
+		bottom: 0.75rem;
+		width: min(20vw, 180px);
+	}
+
+	.kb-cat-b .kb-cat-frame {
+		aspect-ratio: 4 / 3;
+	}
+
+	.kb-ascii-float {
+		position: absolute;
+		right: 1rem;
+		bottom: 1rem;
+		margin: 0;
+		font-family: var(--font-mono);
+		font-size: 0.7rem;
+		line-height: 1.2;
+		color: var(--accent);
+		opacity: 0.28;
+		white-space: pre;
+	}
+
+	@media (max-width: 900px) {
+		.kb-cat-a {
+			width: 120px;
+			opacity: 0.7;
 		}
-		50% {
-			transform: translateY(-6px);
+		.kb-cat-b {
+			width: 120px;
+			opacity: 0.7;
 		}
 	}
 
-	@media (prefers-reduced-motion: reduce) {
-		.kb-cat-1,
-		.kb-cat-2,
-		.kb-cat-3 {
-			animation: none;
+	@media (max-width: 640px) {
+		.kb-cat-a,
+		.kb-cat-b {
+			display: none;
+		}
+		.kb-ascii-float {
+			opacity: 0.2;
 		}
 	}
 </style>

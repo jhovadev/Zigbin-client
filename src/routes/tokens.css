@@ -1,28 +1,32 @@
-/* Hallmark · v2.0.0 · genre: modern-minimal · scope: app · theme: kawaiibin-obsidian */
-/* Critique: Obsidian utilitarian tool surface with single sakura accent, zero clutter, and instant focus states. */
+/* Hallmark · v2.1.0 · genre: utilitarian-playful · scope: app · theme: kawaiibin-dither */
+/* Critique: Dithered terminal-paper surface, one sakura accent, mono type, visible focus, no gradients. */
 
 :root {
-	--bg: #09090b;
-	--surface: #111114;
-	--surface-subtle: #16161a;
-	--border: #232329;
-	--border-strong: #34343d;
-	--ink: #f4f4f5;
-	--ink-muted: #9ca3af;
-	--ink-subtle: #6b7280;
-	--accent: #f472b6;
-	--accent-ink: #09090b;
-	--accent-hover: #f9a8d4;
-	--danger: #f87171;
-	--danger-bg: #2a1215;
-	--danger-border: #5c2026;
-	--ok: #34d399;
-	--ok-bg: #0d261f;
-	--ok-border: #1b4d3e;
+	--bg: #0b0c0a;
+	--bg-dot: #171914;
+	--surface: #11130f;
+	--surface-subtle: #181b16;
+	--surface-raised: #1d211a;
+	--border: #2a2f27;
+	--border-strong: #5a6555;
+	--ink: #e8efe2;
+	--ink-muted: #a8b39f;
+	--ink-subtle: #7c8775;
+	--accent: #ff9ecf;
+	--accent-ink: #140b10;
+	--accent-hover: #ffc0df;
+	--danger: #ff8d8d;
+	--danger-bg: #2a1414;
+	--danger-border: #6a2f2f;
+	--ok: #9fe3a8;
+	--ok-bg: #132419;
+	--ok-border: #2f6a43;
 
-	--font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-	--font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+	--font-sans: 'VT323', 'IBM Plex Mono', ui-monospace, monospace;
+	--font-mono: 'IBM Plex Mono', 'JetBrains Mono', ui-monospace, monospace;
+	--font-pixel: 'VT323', ui-monospace, monospace;
 
-	--radius: 8px;
-	--radius-sm: 6px;
+	--radius: 2px;
+	--radius-sm: 2px;
+	--shadow: 4px 4px 0 #000000;
 }

@@ -33,6 +33,8 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		copyHeader('x-filename');
 		copyHeader('x-password');
 		copyHeader('x-delay-ms');
+		copyHeader('x-max-downloads');
+		copyHeader('x-kind');
 		headers['Content-Length'] = '0';
 	} else if (action === 'chunk') {
 		const id = url.searchParams.get('id') || '';
@@ -57,6 +59,8 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		copyHeader('x-filename');
 		copyHeader('x-password');
 		copyHeader('x-delay-ms');
+		copyHeader('x-max-downloads');
+		copyHeader('x-kind');
 		bodyBuf = Buffer.from(arr);
 		headers['Content-Length'] = String(bodyBuf.length);
 	}

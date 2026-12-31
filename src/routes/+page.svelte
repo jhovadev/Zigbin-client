@@ -3,12 +3,9 @@
 	import { getLocale, setLocale } from '$lib/paraglide/runtime';
 
 	const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024; // 5 GiB
-	const CHUNK_THRESHOLD = 400 * 1024; // 400 KiB (safe under Nginx 1MB / SvelteKit 512KB / Vercel 4.5MB)
+	const CHUNK_THRESHOLD = 400 * 1024; // 400 KiB
 
-	// --- App State ---
-	let isUploading = $state(false);
-	let uploadProgress = $state(0);
-	let createdPaste = $state<{
+	type CreatedItem = {
 		id: string;
 		filename: string | null;
 		size_bytes: number;
@@ -16,25 +13,33 @@
 		created_at: number;
 		available_at: number | null;
 		expires_at: number;
-	} | null>(null);
-	let pasteCopied = $state(false);
+		max_downloads?: number | null;
+		kind?: string;
+		label?: string;
+	};
+
+	let isUploading = $state(false);
+	let uploadProgress = $state(0);
+	let createdPaste = $state<CreatedItem | null>(null);
+	let createdItems = $state<CreatedItem[]>([]);
+	let copiedId = $state<string | null>(null);
 	let pasteError = $state('');
 	let isDragging = $state(false);
 
-	// --- Form State ---
 	let content = $state('');
-	let selectedFile = $state<File | null>(null);
+	let selectedFiles = $state<File[]>([]);
 	let password = $state('');
 	let showPassword = $state(false);
-	let delayMs = $state('0'); // Delay strictly < 24h
+	let delayMs = $state('0');
+	let maxDownloads = $state('');
 
 	let fileInput: HTMLInputElement | undefined = $state();
 
 	const currentLocale = $derived(getLocale());
-	const canSubmit = $derived(
-		!isUploading && (selectedFile !== null || content.length > 0)
-	);
+	const selectedTotalBytes = $derived(selectedFiles.reduce((n, f) => n + f.size, 0));
+	const canSubmit = $derived(!isUploading && (selectedFiles.length > 0 || content.length > 0) && selectedTotalBytes <= MAX_FILE_SIZE);
 	const lineCount = $derived(content ? content.split('\n').length : 1);
+	const heroCatUrl = 'https://cataas.com/cat/gif/says/kawaiibin?fontColor=%23ff9ecf&fontSize=28&filter=mono&width=480&height=600';
 
 	function formatBytes(bytes: number): string {
 		if (bytes === 0) return '0 B';
@@ -48,138 +53,122 @@
 		if (!timestampMs) return '';
 		const d = new Date(Number(timestampMs));
 		return d.toLocaleString(currentLocale === 'es' ? 'es-ES' : 'en-US', {
-			month: 'short',
-			day: 'numeric',
-			hour: '2-digit',
-			minute: '2-digit'
+			month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
 		});
 	}
 
-	function attachFile(file: File | undefined) {
-		if (!file) return;
-		if (file.size > MAX_FILE_SIZE) {
-			pasteError = 'File exceeds 5 GB limit';
-			clearFile();
-			return;
-		}
-		selectedFile = file;
+	function kindFor(file: File | null): string {
+		if (!file) return 'text';
+		const t = file.type || '';
+		if (t.startsWith('image/')) return 'image';
+		if (t.startsWith('audio/')) return 'audio';
+		if (t.startsWith('video/')) return 'video';
+		if (t.startsWith('text/')) return 'text';
+		return 'file';
+	}
+
+	function attachFiles(files: FileList | File[] | undefined) {
+		if (!files || files.length === 0) return;
+		const next = [...selectedFiles, ...Array.from(files)];
+		const total = next.reduce((n, f) => n + f.size, 0);
+		if (total > MAX_FILE_SIZE) { pasteError = 'Total exceeds 5 GB limit'; return; }
+		selectedFiles = next;
 		pasteError = '';
 	}
 
 	function handleFileSelect(e: Event) {
 		const input = e.target as HTMLInputElement;
-		attachFile(input.files?.[0]);
+		attachFiles(input.files ?? undefined);
+		if (fileInput) fileInput.value = '';
 	}
 
 	function handleDrop(e: DragEvent) {
 		e.preventDefault();
 		isDragging = false;
-		attachFile(e.dataTransfer?.files?.[0]);
+		attachFiles(e.dataTransfer?.files ?? undefined);
 	}
 
-	function clearFile() {
-		selectedFile = null;
+	function clearFile(index?: number) {
+		if (typeof index === 'number') selectedFiles = selectedFiles.filter((_, i) => i !== index);
+		else selectedFiles = [];
 		if (fileInput) fileInput.value = '';
+	}
+
+	async function uploadOne(payload: Blob, filename: string | null, contentType: string, kind: string, onProgress: (n: number) => void) {
+		const headers: Record<string, string> = { 'Content-Type': contentType };
+		if (filename) headers['X-Filename'] = encodeURIComponent(filename);
+		if (password.trim()) headers['X-Password'] = password.trim();
+		const delayNum = Number(delayMs);
+		if (delayNum > 0) headers['X-Delay-Ms'] = String(delayNum);
+		const maxNum = Number(maxDownloads);
+		if (maxDownloads.trim() && Number.isFinite(maxNum) && maxNum > 0) headers['X-Max-Downloads'] = String(Math.floor(maxNum));
+		headers['X-Kind'] = kind;
+
+		if (payload.size <= CHUNK_THRESHOLD) {
+			const res = await fetch('/api/create', { method: 'POST', headers, body: payload });
+			const data = await res.json();
+			if (res.status === 201 && data.status === 'created') { onProgress(100); return data; }
+			throw new Error(data.message || `Upload failed (${res.status})`);
+		}
+
+		const initRes = await fetch('/api/create?action=init', { method: 'POST', headers });
+		const initData = await initRes.json();
+		if (!initRes.ok || !initData.id) throw new Error(initData.message || `Failed to initialize upload (${initRes.status})`);
+		const uploadId: string = initData.id;
+		const chunkSize: number = initData.chunk_size || CHUNK_THRESHOLD;
+		const totalChunks = Math.max(1, Math.ceil(payload.size / chunkSize));
+		let finalData: any = null;
+		for (let i = 0; i < totalChunks; i++) {
+			const start = i * chunkSize;
+			const end = Math.min(start + chunkSize, payload.size);
+			const slice = payload.slice(start, end);
+			const isFinal = i === totalChunks - 1 ? '1' : '0';
+			const chunkRes = await fetch(`/api/create?action=chunk&id=${encodeURIComponent(uploadId)}&index=${i}&final=${isFinal}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: slice });
+			const chunkData = await chunkRes.json();
+			if (!chunkRes.ok) throw new Error(chunkData.message || `Chunk ${i} failed (${chunkRes.status})`);
+			onProgress(Math.round(((i + 1) / totalChunks) * 100));
+			if (isFinal === '1' && chunkData.status === 'created') finalData = chunkData;
+		}
+		if (!finalData) throw new Error('Upload did not complete');
+		return finalData;
 	}
 
 	async function handleCreate(e: Event) {
 		e.preventDefault();
 		if (!canSubmit) return;
-
-		if (selectedFile && selectedFile.size > MAX_FILE_SIZE) {
-			pasteError = 'File exceeds 5 GB limit';
-			return;
-		}
+		if (selectedTotalBytes > MAX_FILE_SIZE) { pasteError = 'Total exceeds 5 GB limit'; return; }
 
 		isUploading = true;
 		uploadProgress = 0;
 		pasteError = '';
 		createdPaste = null;
-
-		const payload: Blob = selectedFile ?? new Blob([content], { type: 'text/plain; charset=utf-8' });
-		if (payload.size > MAX_FILE_SIZE) {
-			isUploading = false;
-			pasteError = 'Payload exceeds 5 GB limit';
-			return;
-		}
-
-		const headers: Record<string, string> = {
-			'Content-Type': selectedFile
-				? selectedFile.type || 'application/octet-stream'
-				: 'text/plain; charset=utf-8'
-		};
-		if (selectedFile) headers['X-Filename'] = encodeURIComponent(selectedFile.name);
-		if (password.trim()) headers['X-Password'] = password.trim();
-		const delayNum = Number(delayMs);
-		if (delayNum > 0) headers['X-Delay-Ms'] = String(delayNum);
+		createdItems = [];
 
 		try {
-			if (payload.size <= CHUNK_THRESHOLD) {
-				const res = await fetch('/api/create', {
-					method: 'POST',
-					headers,
-					body: payload
+			const jobs: { payload: Blob; filename: string | null; contentType: string; kind: string; label: string }[] = [];
+			if (content.length > 0) jobs.push({ payload: new Blob([content], { type: 'text/plain; charset=utf-8' }), filename: null, contentType: 'text/plain; charset=utf-8', kind: 'text', label: 'text note' });
+			for (const f of selectedFiles) jobs.push({ payload: f, filename: f.name, contentType: f.type || 'application/octet-stream', kind: kindFor(f), label: f.name });
+
+			const totalBytes = jobs.reduce((n, j) => n + j.payload.size, 0);
+			if (totalBytes > MAX_FILE_SIZE) throw new Error('Payload exceeds 5 GB limit');
+			let doneBytes = 0;
+			for (const job of jobs) {
+				const before = doneBytes;
+				const data = await uploadOne(job.payload, job.filename, job.contentType, job.kind, (p) => {
+					const current = job.payload.size * (p / 100);
+					uploadProgress = Math.round(((before + current) / Math.max(1, totalBytes)) * 100);
 				});
-				const data = await res.json();
-				if (res.status === 201 && data.status === 'created') {
-					uploadProgress = 100;
-					createdPaste = data;
-					content = '';
-					clearFile();
-					password = '';
-					delayMs = '0';
-				} else {
-					pasteError = data.message || `Upload failed (${res.status})`;
-				}
-				return;
+				doneBytes += job.payload.size;
+				createdItems = [...createdItems, { ...data, label: job.label }];
+				uploadProgress = Math.round((doneBytes / Math.max(1, totalBytes)) * 100);
 			}
 
-			// Chunked upload for payloads > 400 KiB (bypasses proxy 1MB/4.5MB limits up to 5 GB)
-			const initRes = await fetch('/api/create?action=init', {
-				method: 'POST',
-				headers
-			});
-			const initData = await initRes.json();
-			if (!initRes.ok || !initData.id) {
-				pasteError = initData.message || `Failed to initialize upload (${initRes.status})`;
-				return;
-			}
-
-			const uploadId: string = initData.id;
-			const chunkSize: number = initData.chunk_size || CHUNK_THRESHOLD;
-			const totalChunks = Math.max(1, Math.ceil(payload.size / chunkSize));
-
-			for (let i = 0; i < totalChunks; i++) {
-				const start = i * chunkSize;
-				const end = Math.min(start + chunkSize, payload.size);
-				const slice = payload.slice(start, end);
-				const isFinal = i === totalChunks - 1 ? '1' : '0';
-
-				const chunkRes = await fetch(
-					`/api/create?action=chunk&id=${encodeURIComponent(uploadId)}&index=${i}&final=${isFinal}`,
-					{
-						method: 'POST',
-						headers: { 'Content-Type': 'application/octet-stream' },
-						body: slice
-					}
-				);
-				const chunkData = await chunkRes.json();
-
-				if (!chunkRes.ok) {
-					pasteError = chunkData.message || `Chunk ${i} failed (${chunkRes.status})`;
-					return;
-				}
-
-				uploadProgress = Math.round(((i + 1) / totalChunks) * 100);
-
-				if (isFinal === '1' && chunkData.status === 'created') {
-					createdPaste = chunkData;
-					content = '';
-					clearFile();
-					password = '';
-					delayMs = '0';
-				}
-			}
+			createdPaste = createdItems[0] ?? null;
+			content = '';
+			clearFile();
+			password = '';
+			delayMs = '0';
+			maxDownloads = '';
 		} catch (err: any) {
 			pasteError = err.message || 'Connection lost';
 		} finally {
@@ -191,13 +180,12 @@
 		const url = `${window.location.origin}/view?id=${id}`;
 		navigator.clipboard.writeText(url);
 		pasteCopied = true;
-		setTimeout(() => {
-			pasteCopied = false;
-		}, 2000);
+		setTimeout(() => { pasteCopied = false; }, 1800);
 	}
 
 	function resetState() {
 		createdPaste = null;
+		createdItems = [];
 		pasteError = '';
 		uploadProgress = 0;
 	}
@@ -205,157 +193,124 @@
 
 <svelte:head>
 	<title>{m.app_title()}</title>
-	<meta name="description" content={m.app_subtitle()} />
+	<meta name="description" content="kawaiibin · 24h encrypted paste & file drop with kawaii cats." />
 </svelte:head>
 
-<div class="kb-shell justify-center">
-	<header class="kb-container flex items-center justify-between gap-4 pb-4">
-		<div class="flex items-baseline gap-3 min-w-0">
-			<a
-				href="/"
-				class="text-lg font-semibold tracking-tight kb-mono"
-				style="color: var(--ink);"
-			>
-				{m.app_title()}
+<div class="kb-shell">
+	<header class="kb-container kb-topbar">
+		<div>
+			<a href="/" class="kb-brand">
+				<span class="kb-brand-mark">kawaiibin</span>
+				<span class="kb-brand-sub">[ encrypted drop ]</span>
 			</a>
-			<span class="text-xs truncate hidden sm:inline" style="color: var(--ink-subtle);">
-				{m.app_subtitle()}
-			</span>
+			<p class="kb-tagline">drop text, images, audio, files. auto-deletes in 24h. optional password + burn-after-read.</p>
 		</div>
 
-		<nav class="flex items-center gap-2 shrink-0">
-			<a href="/view" class="kb-btn-secondary">
-				{m.view_tab()}
-			</a>
-			<div
-				class="flex items-center p-0.5 rounded-[var(--radius-sm)]"
-				style="background: var(--surface); border: 1px solid var(--border);"
-			>
-				<button
-					type="button"
-					onclick={() => setLocale('en')}
-					class="px-2 py-1 text-xs kb-mono rounded-[4px] cursor-pointer"
-					style="background: {currentLocale === 'en' ? 'var(--surface-subtle)' : 'transparent'}; color: {currentLocale === 'en' ? 'var(--ink)' : 'var(--ink-subtle)'};"
-				>
-					en
-				</button>
-				<button
-					type="button"
-					onclick={() => setLocale('es')}
-					class="px-2 py-1 text-xs kb-mono rounded-[4px] cursor-pointer"
-					style="background: {currentLocale === 'es' ? 'var(--surface-subtle)' : 'transparent'}; color: {currentLocale === 'es' ? 'var(--ink)' : 'var(--ink-subtle)'};"
-				>
-					es
-				</button>
+		<nav class="kb-nav" aria-label="Primary">
+			<a href="/view" class="kb-btn-secondary">{m.view_tab()}</a>
+			<div class="kb-locale" aria-label="Language">
+				<button type="button" class="kb-locale-btn" data-active={currentLocale === 'en'} onclick={() => setLocale('en')}>en</button>
+				<button type="button" class="kb-locale-btn" data-active={currentLocale === 'es'} onclick={() => setLocale('es')}>es</button>
 			</div>
 		</nav>
 	</header>
 
 	<main class="kb-container">
+		<div class="kb-hero-grid">
+			<section class="kb-hero-copy" aria-label="Intro">
+				<p class="kb-label" style="margin-bottom:0.5rem;">~/kawaiibin $ upload --ttl 24h --max 5gb</p>
+				<h1 class="kb-title">share files<br /><span class="kb-title-accent">like a cat.</span></h1>
+				<p class="kb-lead">Encrypted at rest (AES-256-GCM). No account. Paste text or drop multiple files. Link expires in 24 hours.</p>
+				<pre class="kb-ascii" aria-label="ASCII cat">      /\_/\
+     ( o.o )  &lt; drop it
+     &gt; ^ &lt;    i keep it 24h
+    /|   |\   then poof~
+   (_|   |_)</pre>
+				<div class="kb-cat-rail" style="margin-top:0.85rem;">
+					<span class="kb-cat-chip">multi-file</span>
+					<span class="kb-cat-chip">password</span>
+					<span class="kb-cat-chip">burn-after-read</span>
+					<span class="kb-cat-chip">5 GB</span>
+				</div>
+			</section>
+
+			<aside class="kb-mascot-card" aria-label="Kawaii cat mascot">
+				<div class="kb-mascot-frame">
+					<img src={heroCatUrl} alt="" class="kb-mascot-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+				</div>
+				<div class="kb-mascot-meta">
+					<span>kawaii cat (live from cataas)</span>
+					<a href="https://cataas.com/" target="_blank" rel="noreferrer noopener">cataas.com</a>
+				</div>
+			</aside>
+		</div>
+
+		<hr class="kb-divider" />
+
 		<div class="kb-panel p-4 sm:p-5">
-			{#if !createdPaste}
+			{#if createdItems.length === 0}
 				<form onsubmit={handleCreate} class="space-y-4">
-					<div
-						role="region"
-						aria-label="Paste or file dropzone"
-						ondragover={(e) => {
-							e.preventDefault();
-							isDragging = true;
-						}}
+					<div class="kb-dropzone" data-dragging={isDragging}
+						role="region" aria-label="Paste or file dropzone"
+						ondragover={(e) => { e.preventDefault(); isDragging = true; }}
 						ondragleave={() => (isDragging = false)}
-						ondrop={handleDrop}
-						class="rounded-[var(--radius-sm)] overflow-hidden"
-						style="background: var(--bg); border: 1px solid {isDragging ? 'var(--accent)' : 'var(--border)'};"
-					>
-						{#if selectedFile}
-							<div class="p-6 flex items-center justify-between gap-4">
-								<div class="min-w-0">
-									<div class="text-sm font-medium kb-mono truncate" style="color: var(--ink);">
-										{selectedFile.name}
-									</div>
-									<div class="text-xs kb-mono mt-1" style="color: var(--ink-muted);">
-										{formatBytes(selectedFile.size)}
-									</div>
+						ondrop={handleDrop}>
+						{#if selectedFiles.length > 0}
+							<div class="p-4 space-y-2">
+								<div class="flex items-center justify-between gap-3">
+									<div class="text-xs kb-mono" style="color: var(--ink-muted);">{selectedFiles.length} file(s) · {formatBytes(selectedTotalBytes)}</div>
+									<button type="button" onclick={() => clearFile()} class="kb-btn-secondary shrink-0">clear all</button>
 								</div>
-								<button
-									type="button"
-									onclick={clearFile}
-									class="kb-btn-secondary shrink-0"
-								>
-									Remove
-								</button>
+								<div class="space-y-1.5 max-h-52 overflow-auto pr-1">
+									{#each selectedFiles as file, i}
+										<div class="flex items-center justify-between gap-3 px-2 py-1.5 rounded-[2px]" style="background: var(--surface-subtle); border: 1px solid var(--border);">
+											<div class="min-w-0">
+												<div class="text-xs kb-mono truncate" style="color: var(--ink);">{file.name}</div>
+												<div class="text-[11px] kb-mono" style="color: var(--ink-subtle);">{kindFor(file)} · {formatBytes(file.size)}</div>
+											</div>
+											<button type="button" onclick={() => clearFile(i)} class="kb-btn-secondary shrink-0 !px-2 !py-1 text-xs">remove</button>
+										</div>
+									{/each}
+								</div>
+								<label class="kb-btn-secondary cursor-pointer w-full justify-center mt-1">
+									<input bind:this={fileInput} type="file" multiple onchange={handleFileSelect} class="sr-only" />
+									<span>+ add more files</span>
+								</label>
 							</div>
 						{:else}
 							<div class="flex min-h-[220px] sm:min-h-[260px]">
-								<div
-									aria-hidden="true"
-									class="py-3 px-2.5 text-right select-none kb-mono text-xs leading-5 shrink-0"
-									style="background: var(--surface); color: var(--ink-subtle); border-right: 1px solid var(--border); min-width: 2.75rem;"
-								>
+								<div aria-hidden="true" class="py-3 px-2.5 text-right select-none kb-mono text-xs leading-5 shrink-0"
+									style="background: var(--surface); color: var(--ink-subtle); border-right: 2px solid var(--border); min-width: 2.8rem;">
 									{#each Array(Math.min(Math.max(1, lineCount), 200)) as _, i}
 										<div class="h-5">{i + 1}</div>
 									{/each}
 								</div>
-								<textarea
-									bind:value={content}
-									placeholder={m.paste_placeholder()}
-									class="flex-1 bg-transparent p-3 outline-none border-none resize-none kb-mono text-[13px] leading-5 min-h-full"
-									style="color: var(--ink);"
-								></textarea>
+								<textarea bind:value={content} placeholder={m.paste_placeholder()} class="flex-1 bg-transparent p-3 outline-none border-none resize-none kb-mono text-[13px] leading-5 min-h-full" style="color: var(--ink);"></textarea>
 							</div>
 						{/if}
 
-						<div
-							class="px-3 py-2 flex items-center justify-between gap-3 text-xs"
-							style="background: var(--surface); border-top: 1px solid var(--border); color: var(--ink-subtle);"
-						>
-							<span class="kb-mono">max 5 GB</span>
+						<div class="px-3 py-2 flex items-center justify-between gap-3 text-xs" style="background: var(--surface); border-top: 2px solid var(--border); color: var(--ink-subtle);">
+							<span class="kb-mono">max 5 GB total · text/image/audio/any</span>
 							<label class="kb-btn-secondary cursor-pointer">
-								<input
-									bind:this={fileInput}
-									type="file"
-									onchange={handleFileSelect}
-									class="sr-only"
-								/>
-								<span>{selectedFile ? 'Replace file' : 'Attach file'}</span>
+								<input bind:this={fileInput} type="file" multiple onchange={handleFileSelect} class="sr-only" />
+								<span>{selectedFiles.length > 0 ? 'add files' : 'attach files'}</span>
 							</label>
 						</div>
 					</div>
 
 					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
 						<div>
-							<label for="password" class="kb-label">
-								{m.label_password()}
-							</label>
+							<label for="password" class="kb-label">{m.label_password()}</label>
 							<div class="flex gap-1.5">
-								<input
-									id="password"
-									type={showPassword ? 'text' : 'password'}
-									bind:value={password}
-									autocomplete="new-password"
-									placeholder="••••••••"
-									class="kb-input flex-1"
-								/>
-								<button
-									type="button"
-									onclick={() => (showPassword = !showPassword)}
-									class="kb-btn-secondary shrink-0"
-									aria-label={showPassword ? 'Hide password' : 'Show password'}
-								>
-									{showPassword ? 'Hide' : 'Show'}
+								<input id="password" type={showPassword ? 'text' : 'password'} bind:value={password} autocomplete="new-password" placeholder="••••••••" class="kb-input flex-1" />
+								<button type="button" onclick={() => (showPassword = !showPassword)} class="kb-btn-secondary shrink-0" aria-label={showPassword ? 'Hide password' : 'Show password'}>
+									{showPassword ? 'hide' : 'show'}
 								</button>
 							</div>
 						</div>
-
 						<div>
-							<label for="delayMs" class="kb-label">
-								{m.label_delay()}
-							</label>
-							<select
-								id="delayMs"
-								bind:value={delayMs}
-								class="kb-input cursor-pointer"
-							>
+							<label for="delayMs" class="kb-label">{m.label_delay()}</label>
+							<select id="delayMs" bind:value={delayMs} class="kb-input cursor-pointer">
 								<option value="0">{m.delay_none()}</option>
 								<option value="300000">{m.delay_5m()}</option>
 								<option value="1800000">{m.delay_30m()}</option>
@@ -366,91 +321,69 @@
 						</div>
 					</div>
 
+					<div>
+						<label for="maxDownloads" class="kb-label">max downloads (optional)</label>
+						<input id="maxDownloads" type="number" min="1" max="10000" bind:value={maxDownloads} placeholder="e.g. 1 (burn after read)" class="kb-input" />
+						<p class="text-[11px] mt-1 kb-mono" style="color: var(--ink-subtle);">leave empty for unlimited (until 24h expiry). applies to each uploaded item.</p>
+					</div>
+
 					{#if isUploading}
-						<div class="space-y-1.5">
-							<div
-								class="w-full h-1.5 rounded-full overflow-hidden"
-								style="background: var(--bg); border: 1px solid var(--border);"
-							>
-								<div
-									class="h-full"
-									style="background: var(--accent); transform-origin: left; transform: scaleX({uploadProgress / 100});"
-								></div>
+						<div class="space-y-1.5" aria-live="polite">
+							<div class="w-full h-3 overflow-hidden" style="background: #0a0c09; border: 2px solid var(--border);">
+								<div class="h-full" style="background: var(--accent); transform-origin: left; transform: scaleX({uploadProgress / 100}); transition: transform 120ms linear;"></div>
 							</div>
-							<div class="text-xs kb-mono text-right" style="color: var(--ink-muted);">
-								{uploadProgress}%
-							</div>
+							<div class="text-xs kb-mono text-right" style="color: var(--ink-muted);">uploading… {uploadProgress}%</div>
 						</div>
 					{/if}
 
 					{#if pasteError}
-						<div class="kb-error" role="alert">
-							{pasteError}
-						</div>
+						<div class="kb-error" role="alert">! {pasteError}</div>
 					{/if}
 
 					<button type="submit" disabled={!canSubmit} class="kb-btn-primary w-full">
-						{isUploading ? m.btn_pasting() : m.btn_paste()}
+						{isUploading ? m.btn_pasting() : `upload ${selectedFiles.length + (content.length > 0 ? 1 : 0) || ''}`.trim()}
 					</button>
+					<p class="text-[11px] kb-mono" style="color: var(--ink-subtle);">tip: you can mix a text note + multiple files in one go. each gets its own link.</p>
 				</form>
 			{:else}
 				<div class="space-y-4">
 					<div class="kb-ok flex items-center justify-between gap-3">
-						<span class="font-medium">{m.paste_success()}</span>
-						<span class="kb-mono text-xs">{formatBytes(createdPaste.size_bytes)}</span>
+						<span class="font-medium">=^.^= {m.paste_success()}</span>
+						<span class="kb-mono text-xs">{createdItems.length} item(s) · {formatBytes(createdItems.reduce((n, i) => n + i.size_bytes, 0))}</span>
 					</div>
 
-					<div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-						<div>
-							<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.paste_id()}</span>
-							<span class="kb-mono font-semibold" style="color: var(--ink);">{createdPaste.id}</span>
-						</div>
-						<div>
-							<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.expires_at()}</span>
-							<span class="kb-mono" style="color: var(--ink-muted);">
-								{formatTimestamp(createdPaste.expires_at)}
-							</span>
-						</div>
-						{#if createdPaste.available_at}
-							<div>
-								<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.available_at()}</span>
-								<span class="kb-mono" style="color: var(--ink-muted);">
-									{formatTimestamp(createdPaste.available_at)}
-								</span>
+					<div class="space-y-3">
+						{#each createdItems as item}
+							<div class="kb-result-card">
+								<div class="flex flex-wrap items-start justify-between gap-3">
+									<div class="min-w-0">
+										<div class="kb-mono text-sm font-semibold" style="color: var(--ink);">{item.id}</div>
+										<div class="text-xs kb-mono mt-1 break-all" style="color: var(--ink-muted);">
+											{item.filename || item.label || 'text'} · {item.kind || 'file'} · {formatBytes(item.size_bytes)}
+											{#if item.max_downloads} · max {item.max_downloads} download(s){/if}
+										</div>
+										<div class="text-[11px] kb-mono mt-1" style="color: var(--ink-subtle);">
+											deletes {formatTimestamp(item.expires_at)}{#if item.available_at} · unlocks {formatTimestamp(item.available_at)}{/if}
+										</div>
+									</div>
+									<div class="flex gap-2 shrink-0">
+										<a class="kb-btn-secondary" href={`/view?id=${item.id}`} target="_blank" rel="noreferrer">open</a>
+										<button type="button" class="kb-btn-primary" onclick={() => copyPasteLink(item.id)}>{copiedId === item.id ? m.btn_copied() : m.btn_copy_link()}</button>
+									</div>
+								</div>
+								<input readonly type="text" aria-label={`Shareable link for ${item.id}`} value={`${typeof window !== 'undefined' ? window.location.origin : ''}/view?id=${item.id}`} class="kb-input mt-2" />
 							</div>
-						{/if}
-						{#if createdPaste.filename}
-							<div class="col-span-2 sm:col-span-3">
-								<span class="block mb-0.5" style="color: var(--ink-subtle);">{m.label_filename()}</span>
-								<span class="kb-mono break-all" style="color: var(--ink);">
-									{createdPaste.filename}
-								</span>
-							</div>
-						{/if}
+						{/each}
 					</div>
 
-					<div class="flex gap-2">
-						<input
-							readonly
-							type="text"
-							aria-label="Shareable link"
-							value={`${window.location.origin}/view?id=${createdPaste.id}`}
-							class="kb-input flex-1"
-						/>
-						<button
-							type="button"
-							onclick={() => copyPasteLink(createdPaste!.id)}
-							class="kb-btn-primary shrink-0"
-						>
-							{pasteCopied ? m.btn_copied() : m.btn_copy_link()}
-						</button>
-					</div>
-
-					<button type="button" onclick={resetState} class="kb-btn-secondary w-full py-2">
-						{m.btn_create_another()}
-					</button>
+					<button type="button" onclick={resetState} class="kb-btn-secondary w-full py-2">{m.btn_create_another()}</button>
 				</div>
 			{/if}
+		</div>
+
+		<div class="kb-footer-note kb-container">
+			<span>kawaiibin · encrypted · 24h ttl · 5gb max · no logs of content</span>
+			<span style="color:var(--accent);">meow~</span>
 		</div>
 	</main>
 </div>
