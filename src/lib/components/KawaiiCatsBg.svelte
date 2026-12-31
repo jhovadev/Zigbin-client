@@ -1,47 +1,55 @@
 <script lang="ts">
-	// Dithered/kawaii cat atmosphere with remote images (Cataas) + local fallbacks.
-	// Images are decorative only and never block the upload/retrieve flow.
+	import { onMount } from 'svelte';
+
+	// Decorative kawaii cat images (served via local proxy for caching).
 	const cats = [
-		{
-			src: 'https://cataas.com/cat/cute?width=420&height=560',
-			alt: '',
-			className: 'kb-cat kb-cat-a',
-			label: 'cute cat'
-		},
-		{
-			src: 'https://cataas.com/cat/says/meow?fontSize=40&fontColor=%23ff9ecf&width=360&height=260',
-			alt: '',
-			className: 'kb-cat kb-cat-b',
-			label: 'meow'
-		}
+		{ key: 'peek', className: 'kb-cat kb-cat-a', label: 'cute cat', w: 420, h: 560 },
+		{ key: 'tag', className: 'kb-cat kb-cat-b', label: 'meow', w: 360, h: 260 }
 	];
-	let failed = $state<Record<number, boolean>>({});
+
+	let failed = $state<Record<string, boolean>>({});
+	let ready = $state(false);
+
+	onMount(() => {
+		// Defer decorative image loading so main UI paints first.
+		const id = setTimeout(() => {
+			ready = true;
+		}, 120);
+		return () => clearTimeout(id);
+	});
+
+	function srcFor(key: string) {
+		return `/api/cat?k=${encodeURIComponent(key)}`;
+	}
 </script>
 
 <div aria-hidden="true" class="kb-bg-layer">
 	<div class="kb-bg-dither"></div>
 	<div class="kb-bg-scanlines"></div>
 
-	{#each cats as cat, i}
-		{#if !failed[i]}
-			<figure class={cat.className}>
-				<div class="kb-cat-frame">
-					<img
-						src={cat.src}
-						alt={cat.alt}
-						loading="lazy"
-						decoding="async"
-						referrerpolicy="no-referrer"
-						onerror={() => (failed[i] = true)}
-						class="kb-cat-img"
-					/>
-				</div>
-				<figcaption class="kb-cat-cap">⌗ {cat.label}</figcaption>
-			</figure>
-		{/if}
-	{/each}
+	{#if ready}
+		{#each cats as cat (cat.key)}
+			{#if !failed[cat.key]}
+				<figure class={cat.className}>
+					<div class="kb-cat-frame">
+						<img
+							src={srcFor(cat.key)}
+							alt=""
+							loading="lazy"
+							decoding="async"
+							fetchpriority="low"
+							width={cat.w}
+							height={cat.h}
+							onerror={() => (failed[cat.key] = true)}
+							class="kb-cat-img"
+						/>
+					</div>
+					<figcaption class="kb-cat-cap">⌗ {cat.label}</figcaption>
+				</figure>
+			{/if}
+		{/each}
+	{/if}
 
-	<!-- ASCII fallback cat (always present, subtle) -->
 	<pre class="kb-ascii-float"> /\_/\ 
 ( o.o )  &lt; 24h
  &gt; ^ &lt;</pre>
@@ -114,25 +122,10 @@
 		letter-spacing: 0.02em;
 	}
 
-	.kb-cat-a {
-		top: 0.75rem;
-		right: 0.75rem;
-		width: min(22vw, 210px);
-	}
-
-	.kb-cat-a .kb-cat-frame {
-		aspect-ratio: 4 / 5;
-	}
-
-	.kb-cat-b {
-		left: 0.75rem;
-		bottom: 0.75rem;
-		width: min(20vw, 180px);
-	}
-
-	.kb-cat-b .kb-cat-frame {
-		aspect-ratio: 4 / 3;
-	}
+	.kb-cat-a { top: 0.75rem; right: 0.75rem; width: min(22vw, 210px); }
+	.kb-cat-a .kb-cat-frame { aspect-ratio: 4 / 5; }
+	.kb-cat-b { left: 0.75rem; bottom: 0.75rem; width: min(20vw, 180px); }
+	.kb-cat-b .kb-cat-frame { aspect-ratio: 4 / 3; }
 
 	.kb-ascii-float {
 		position: absolute;
@@ -148,23 +141,11 @@
 	}
 
 	@media (max-width: 900px) {
-		.kb-cat-a {
-			width: 120px;
-			opacity: 0.7;
-		}
-		.kb-cat-b {
-			width: 120px;
-			opacity: 0.7;
-		}
+		.kb-cat-a { width: 120px; opacity: 0.7; }
+		.kb-cat-b { width: 120px; opacity: 0.7; }
 	}
-
 	@media (max-width: 640px) {
-		.kb-cat-a,
-		.kb-cat-b {
-			display: none;
-		}
-		.kb-ascii-float {
-			opacity: 0.2;
-		}
+		.kb-cat-a, .kb-cat-b { display: none; }
+		.kb-ascii-float { opacity: 0.2; }
 	}
 </style>

@@ -26,7 +26,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	};
 
 	let targetUrl: string;
-	let bodyBuf: Buffer | undefined;
+	let body: BodyInit | undefined;
 
 	if (action === 'init') {
 		targetUrl = `${backendBase}/p/upload/init`;
@@ -46,30 +46,30 @@ export const POST: RequestHandler = async ({ request, url }) => {
 		targetUrl = `${backendBase}/p/upload/${encodeURIComponent(id)}/chunk`;
 		headers['X-Chunk-Index'] = index;
 		headers['X-Is-Final'] = isFinal;
-
-		const arr = await request.arrayBuffer();
-		bodyBuf = Buffer.from(arr);
-		headers['Content-Length'] = String(bodyBuf.length);
+		// Stream chunk body through (no full buffering).
+		body = request.body ?? undefined;
+		const len = request.headers.get('content-length');
+		if (len) headers['Content-Length'] = len;
 	} else {
-		const arr = await request.arrayBuffer();
-		if (arr.byteLength === 0) {
-			return json({ status: 'error', message: 'Missing content' }, { status: 400 });
-		}
 		targetUrl = `${backendBase}/p`;
 		copyHeader('x-filename');
 		copyHeader('x-password');
 		copyHeader('x-delay-ms');
 		copyHeader('x-max-downloads');
 		copyHeader('x-kind');
-		bodyBuf = Buffer.from(arr);
-		headers['Content-Length'] = String(bodyBuf.length);
+		// Stream body through to backend.
+		body = request.body ?? undefined;
+		const len = request.headers.get('content-length');
+		if (len) headers['Content-Length'] = len;
 	}
 
 	try {
 		const response = await fetch(targetUrl, {
 			method: 'POST',
 			headers,
-			body: bodyBuf ? new Uint8Array(bodyBuf) : undefined
+			body,
+			// @ts-ignore - duplex needed for streaming request bodies in Node/undici runtimes
+			duplex: body ? 'half' : undefined
 		});
 
 		const rawText = await response.text();
@@ -95,7 +95,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	} catch (err: any) {
 		console.error(`[api/create] ${action || 'direct'} proxy error:`, err);
 		return json(
-			{ status: 'error', message: err.message || 'Backend connection failed' },
+			{ status: 'error', message: err?.message || 'Backend connection failed' },
 			{ status: 502 }
 		);
 	}

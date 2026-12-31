@@ -49,7 +49,7 @@
 
 	async function handleRetrieve(e?: Event) {
 		if (e) e.preventDefault();
-		const id = retrieveId.trim();
+		const id = String(retrieveId ?? '').trim();
 		if (!id || isRetrieving) return;
 
 		isRetrieving = true;
@@ -58,7 +58,7 @@
 		decryptionRequired = false;
 		decryptionError = '';
 
-		const pw = retrievePassword.trim();
+		const pw = String(retrievePassword ?? '').trim();
 		try {
 			const url = `/api/get/${encodeURIComponent(id)}` + (pw ? `?pw=${encodeURIComponent(pw)}` : '');
 			const res = await fetch(url);
@@ -95,14 +95,15 @@
 				}
 			}
 		} catch (err: any) {
-			retrieveError = err.message || 'Connection failed';
+			const msg = (err && typeof err.message === 'string' && err.message) ? err.message : String(err ?? 'Connection failed');
+			retrieveError = msg;
 		} finally {
 			isRetrieving = false;
 		}
 	}
 
 	function getDownloadUrl(): string {
-		const id = encodeURIComponent(retrieveId.trim());
+		const id = encodeURIComponent(String(retrieveId ?? '').trim());
 		const pw = retrievedItem?.passwordUsed ? `&pw=${encodeURIComponent(retrievedItem.passwordUsed)}` : '';
 		return `/api/get/${id}?download=1${pw}`;
 	}
@@ -165,7 +166,7 @@
 						<label for="retrieveId" class="kb-label">{m.view_paste_id()}</label>
 						<div class="flex gap-2">
 							<input id="retrieveId" type="text" bind:value={retrieveId} required placeholder="abc12345" class="kb-input flex-1" autocomplete="off" spellcheck="false" />
-							<button type="submit" disabled={!retrieveId.trim() || isRetrieving} class="kb-btn-primary shrink-0">
+							<button type="submit" disabled={!(String(retrieveId ?? '').trim()) || isRetrieving} class="kb-btn-primary shrink-0">
 								{isRetrieving && !decryptionRequired ? m.btn_retrieving() : m.btn_retrieve()}
 							</button>
 						</div>
@@ -179,7 +180,7 @@
 							</div>
 							<div class="flex gap-2">
 								<input type="password" bind:value={retrievePassword} placeholder={m.pw_placeholder()} class="kb-input flex-1" />
-								<button type="button" onclick={() => handleRetrieve()} disabled={!retrievePassword.trim() || isRetrieving} class="kb-btn-primary shrink-0">
+								<button type="button" onclick={() => handleRetrieve()} disabled={!(String(retrievePassword ?? '').trim()) || isRetrieving} class="kb-btn-primary shrink-0">
 									{isRetrieving ? '...' : m.btn_decrypt()}
 								</button>
 							</div>

@@ -39,7 +39,9 @@
 	const selectedTotalBytes = $derived(selectedFiles.reduce((n, f) => n + f.size, 0));
 	const canSubmit = $derived(!isUploading && (selectedFiles.length > 0 || content.length > 0) && selectedTotalBytes <= MAX_FILE_SIZE);
 	const lineCount = $derived(content ? content.split('\n').length : 1);
-	const heroCatUrl = 'https://cataas.com/cat/gif/says/kawaiibin?fontColor=%23ff9ecf&fontSize=28&filter=mono&width=480&height=600';
+	const heroCatUrl = '/api/cat?k=hero';
+	let heroLoaded = $state(false);
+	let heroFailed = $state(false);
 
 	function formatBytes(bytes: number): string {
 		if (bytes === 0) return '0 B';
@@ -97,11 +99,13 @@
 	async function uploadOne(payload: Blob, filename: string | null, contentType: string, kind: string, onProgress: (n: number) => void) {
 		const headers: Record<string, string> = { 'Content-Type': contentType };
 		if (filename) headers['X-Filename'] = encodeURIComponent(filename);
-		if (password.trim()) headers['X-Password'] = password.trim();
+		const pw = String(password ?? '').trim();
+		if (pw) headers['X-Password'] = pw;
 		const delayNum = Number(delayMs);
 		if (delayNum > 0) headers['X-Delay-Ms'] = String(delayNum);
-		const maxNum = Number(maxDownloads);
-		if (maxDownloads.trim() && Number.isFinite(maxNum) && maxNum > 0) headers['X-Max-Downloads'] = String(Math.floor(maxNum));
+		const mdRaw = String(maxDownloads ?? '').trim();
+		const maxNum = Number(mdRaw);
+		if (mdRaw && Number.isFinite(maxNum) && maxNum > 0) headers['X-Max-Downloads'] = String(Math.floor(maxNum));
 		headers['X-Kind'] = kind;
 
 		if (payload.size <= CHUNK_THRESHOLD) {
@@ -170,7 +174,8 @@
 			delayMs = '0';
 			maxDownloads = '';
 		} catch (err: any) {
-			pasteError = err.message || 'Connection lost';
+			const msg = (err && typeof err.message === 'string' && err.message) ? err.message : String(err ?? 'Connection lost');
+			pasteError = msg;
 		} finally {
 			isUploading = false;
 		}
@@ -179,8 +184,8 @@
 	function copyPasteLink(id: string) {
 		const url = `${window.location.origin}/view?id=${id}`;
 		navigator.clipboard.writeText(url);
-		pasteCopied = true;
-		setTimeout(() => { pasteCopied = false; }, 1800);
+		copiedId = id;
+		setTimeout(() => { if (copiedId === id) copiedId = null; }, 1800);
 	}
 
 	function resetState() {
@@ -235,8 +240,29 @@
 			</section>
 
 			<aside class="kb-mascot-card" aria-label="Kawaii cat mascot">
-				<div class="kb-mascot-frame">
-					<img src={heroCatUrl} alt="" class="kb-mascot-img" loading="lazy" decoding="async" referrerpolicy="no-referrer" />
+				<div class="kb-mascot-frame" style="position:relative;">
+					{#if !heroFailed}
+						<img
+							src={heroCatUrl}
+							alt=""
+							class="kb-mascot-img"
+							loading="lazy"
+							decoding="async"
+							fetchpriority="low"
+							width="480"
+							height="600"
+							onload={() => (heroLoaded = true)}
+							onerror={() => (heroFailed = true)}
+							style={`opacity:${heroLoaded ? '0.88' : '0'};`}
+						/>
+					{/if}
+					{#if !heroLoaded}
+						<div style="position:absolute; inset:0.35rem; display:flex; align-items:center; justify-content:center; border:1px solid var(--border); background:#0a0c09;">
+							<pre style="margin:0; white-space:pre; color:var(--accent); font-family:var(--font-mono); font-size:0.9rem; line-height:1.2;"> /\_/\
+( ._. )  loading...
+ &gt;🍪&lt;</pre>
+						</div>
+					{/if}
 				</div>
 				<div class="kb-mascot-meta">
 					<span>kawaii cat (live from cataas)</span>
@@ -341,7 +367,7 @@
 					{/if}
 
 					<button type="submit" disabled={!canSubmit} class="kb-btn-primary w-full">
-						{isUploading ? m.btn_pasting() : `upload ${selectedFiles.length + (content.length > 0 ? 1 : 0) || ''}`.trim()}
+						{isUploading ? m.btn_pasting() : `upload ${selectedFiles.length + (content.length > 0 ? 1 : 0)}`}
 					</button>
 					<p class="text-[11px] kb-mono" style="color: var(--ink-subtle);">tip: you can mix a text note + multiple files in one go. each gets its own link.</p>
 				</form>
