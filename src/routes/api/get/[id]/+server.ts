@@ -16,7 +16,8 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 		}
 
 		const backendUrl = env.BACKEND_URL || 'http://127.0.0.1:5882';
-		const consume = isDownload ? '1' : '0';
+		const shouldConsume = isDownload || url.searchParams.get('consume') === '1';
+		const consume = shouldConsume ? '1' : '0';
 		const response = await fetch(`${backendUrl}/p/${encodeURIComponent(id)}?download=${consume}`, {
 			method: 'GET',
 			headers
@@ -61,8 +62,12 @@ export const GET: RequestHandler = async ({ params, url, request }) => {
 				});
 			}
 
-			// For files or large payloads, cancel stream immediately and return metadata
-			if (filename || sizeBytes > MAX_INLINE_PREVIEW_BYTES) {
+			// For files or large payloads, cancel stream immediately and return metadata.
+			// Exception: small JSON bundle manifests are inlined so the view can render them.
+			const isBundleManifest =
+				(filename === 'bundle.json' || (filename?.toLowerCase().endsWith('.json') ?? false)) &&
+				sizeBytes <= MAX_INLINE_PREVIEW_BYTES;
+			if ((filename || sizeBytes > MAX_INLINE_PREVIEW_BYTES) && !isBundleManifest) {
 				await response.body?.cancel();
 				return json({
 					status: 'success',

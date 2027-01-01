@@ -32,6 +32,7 @@
 	let showPassword = $state(false);
 	let delayMs = $state('0');
 	let maxDownloads = $state('');
+	let bundleMode = $state<'separate' | 'bundle'>('bundle');
 
 	let fileInput: HTMLInputElement | undefined = $state();
 
@@ -156,15 +157,51 @@
 			const totalBytes = jobs.reduce((n, j) => n + j.payload.size, 0);
 			if (totalBytes > MAX_FILE_SIZE) throw new Error('Payload exceeds 5 GB limit');
 			let doneBytes = 0;
-			for (const job of jobs) {
-				const before = doneBytes;
-				const data = await uploadOne(job.payload, job.filename, job.contentType, job.kind, (p) => {
-					const current = job.payload.size * (p / 100);
-					uploadProgress = Math.round(((before + current) / Math.max(1, totalBytes)) * 100);
+			if (bundleMode === 'bundle' && jobs.length > 1) {
+				const manifest = {
+					v: 1,
+					type: 'kawaiibin-bundle',
+					created_at: Date.now(),
+					items: [] as any[]
+				};
+				const totalJobs = jobs.length + 1; // + manifest upload
+				let doneJobs = 0;
+				for (const job of jobs) {
+					const data = await uploadOne(job.payload, job.filename, job.contentType, job.kind, (p) => {
+						const overall = ((doneJobs + p / 100) / totalJobs) * 100;
+						uploadProgress = Math.round(overall);
+					});
+					doneJobs += 1;
+					createdItems = [...createdItems, { ...data, label: job.label }];
+					manifest.items.push({
+						id: data.id,
+						name: job.filename || job.label,
+						kind: job.kind,
+						size_bytes: job.payload.size,
+						protected: Boolean(password.trim()),
+						max_downloads: data.max_downloads ?? (String(maxDownloads ?? '').trim() ? Number(maxDownloads) : null)
+					});
+					uploadProgress = Math.round((doneJobs / totalJobs) * 100);
+				}
+				const manifestBlob = new Blob([JSON.stringify(manifest, null, 2)], { type: 'application/json; charset=utf-8' });
+				const manifestData = await uploadOne(manifestBlob, 'bundle.json', 'application/json; charset=utf-8', 'file', (p) => {
+					const overall = ((doneJobs + p / 100) / totalJobs) * 100;
+					uploadProgress = Math.round(overall);
 				});
-				doneBytes += job.payload.size;
-				createdItems = [...createdItems, { ...data, label: job.label }];
-				uploadProgress = Math.round((doneBytes / Math.max(1, totalBytes)) * 100);
+				createdPaste = { ...manifestData, label: 'bundle', filename: 'bundle.json', kind: 'file' };
+				uploadProgress = 100;
+			} else {
+				for (const job of jobs) {
+					const before = doneBytes;
+					const data = await uploadOne(job.payload, job.filename, job.contentType, job.kind, (p) => {
+						const current = job.payload.size * (p / 100);
+						uploadProgress = Math.round(((before + current) / Math.max(1, totalBytes)) * 100);
+					});
+					doneBytes += job.payload.size;
+					createdItems = [...createdItems, { ...data, label: job.label }];
+					uploadProgress = Math.round((doneBytes / Math.max(1, totalBytes)) * 100);
+				}
+				createdPaste = createdItems[0] ?? null;
 			}
 
 			createdPaste = createdItems[0] ?? null;
@@ -347,10 +384,20 @@
 						</div>
 					</div>
 
-					<div>
-						<label for="maxDownloads" class="kb-label">max downloads (optional)</label>
-						<input id="maxDownloads" type="number" min="1" max="10000" bind:value={maxDownloads} placeholder="e.g. 1 (burn after read)" class="kb-input" />
-						<p class="text-[11px] mt-1 kb-mono" style="color: var(--ink-subtle);">leave empty for unlimited (until 24h expiry). applies to each uploaded item.</p>
+					<div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+						<div>
+							<label for="maxDownloads" class="kb-label">max downloads (optional)</label>
+							<input id="maxDownloads" type="number" min="1" max="10000" bind:value={maxDownloads} placeholder="e.g. 1 (burn after read)" class="kb-input" />
+							<p class="text-[11px] mt-1 kb-mono" style="color: var(--ink-subtle);">leave empty for unlimited (until 24h expiry). applies to each uploaded item.</p>
+						</div>
+						<div>
+							<span class="kb-label">share mode (when multiple files)</span>
+							<div class="flex gap-2 flex-wrap">
+								<button type="button" class={bundleMode === 'bundle' ? 'kb-btn-primary !px-3 !py-2' : 'kb-btn-secondary !px-3 !py-2'} onclick={() => (bundleMode = 'bundle')}>one link (bundle)</button>
+								<button type="button" class={bundleMode === 'separate' ? 'kb-btn-primary !px-3 !py-2' : 'kb-btn-secondary !px-3 !py-2'} onclick={() => (bundleMode = 'separate')}>separate links</button>
+							</div>
+							<p class="text-[11px] mt-1 kb-mono" style="color: var(--ink-subtle);">bundle = one share link that opens a page with all files. separate = one link per file.</p>
+						</div>
 					</div>
 
 					{#if isUploading}
@@ -369,7 +416,7 @@
 					<button type="submit" disabled={!canSubmit} class="kb-btn-primary w-full">
 						{isUploading ? m.btn_pasting() : `upload ${selectedFiles.length + (content.length > 0 ? 1 : 0)}`}
 					</button>
-					<p class="text-[11px] kb-mono" style="color: var(--ink-subtle);">tip: you can mix a text note + multiple files in one go. each gets its own link.</p>
+					<p class="text-[11px] kb-mono" style="color: var(--ink-subtle);">tip: you can mix a text note + multiple files in one go. choose one bundle link or separate links.</p>
 				</form>
 			{:else}
 				<div class="space-y-4">
@@ -378,14 +425,34 @@
 						<span class="kb-mono text-xs">{createdItems.length} item(s) · {formatBytes(createdItems.reduce((n, i) => n + i.size_bytes, 0))}</span>
 					</div>
 
+					{#if createdPaste && createdPaste.label === 'bundle'}
+						<div class="kb-result-card" style="border-color: var(--accent);">
+							<div class="flex flex-wrap items-start justify-between gap-3">
+								<div class="min-w-0">
+									<div class="kb-mono text-sm font-semibold" style="color: var(--accent);">bundle link (all files)</div>
+									<div class="text-xs kb-mono mt-1 break-all" style="color: var(--ink-muted);">{createdPaste.id} · {createdItems.length} items</div>
+									<div class="text-[11px] kb-mono mt-1" style="color: var(--ink-subtle);">share this one link to show/download everything together.</div>
+								</div>
+								<div class="flex gap-2 shrink-0">
+									<a class="kb-btn-secondary" href={`/view?id=${createdPaste.id}`} target="_blank" rel="noreferrer">open</a>
+									<button type="button" class="kb-btn-primary" onclick={() => copyPasteLink(createdPaste!.id)}>{copiedId === createdPaste.id ? m.btn_copied() : m.btn_copy_link()}</button>
+								</div>
+							</div>
+							<input readonly type="text" aria-label="Bundle shareable link" value={`${typeof window !== 'undefined' ? window.location.origin : ''}/view?id=${createdPaste.id}`} class="kb-input mt-2" />
+						</div>
+					{/if}
+
 					<div class="space-y-3">
+						{#if createdPaste && createdPaste.label === 'bundle'}
+							<div class="text-xs kb-mono" style="color: var(--ink-muted);">items inside this bundle:</div>
+						{/if}
 						{#each createdItems as item}
 							<div class="kb-result-card">
 								<div class="flex flex-wrap items-start justify-between gap-3">
 									<div class="min-w-0">
-										<div class="kb-mono text-sm font-semibold" style="color: var(--ink);">{item.id}</div>
+										<div class="kb-mono text-sm font-semibold" style="color: var(--ink);">{item.label || item.filename || item.id}</div>
 										<div class="text-xs kb-mono mt-1 break-all" style="color: var(--ink-muted);">
-											{item.filename || item.label || 'text'} · {item.kind || 'file'} · {formatBytes(item.size_bytes)}
+											{item.id} · {item.kind || 'file'} · {formatBytes(item.size_bytes)}
 											{#if item.max_downloads} · max {item.max_downloads} download(s){/if}
 										</div>
 										<div class="text-[11px] kb-mono mt-1" style="color: var(--ink-subtle);">
@@ -394,7 +461,7 @@
 									</div>
 									<div class="flex gap-2 shrink-0">
 										<a class="kb-btn-secondary" href={`/view?id=${item.id}`} target="_blank" rel="noreferrer">open</a>
-										<button type="button" class="kb-btn-primary" onclick={() => copyPasteLink(item.id)}>{copiedId === item.id ? m.btn_copied() : m.btn_copy_link()}</button>
+										<button type="button" class="kb-btn-primary" onclick={() => copyPasteLink(item.id)}>{copiedId === item.id ? m.btn_copied() : 'copy item link'}</button>
 									</div>
 								</div>
 								<input readonly type="text" aria-label={`Shareable link for ${item.id}`} value={`${typeof window !== 'undefined' ? window.location.origin : ''}/view?id=${item.id}`} class="kb-input mt-2" />

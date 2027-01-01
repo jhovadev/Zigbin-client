@@ -6,6 +6,7 @@
 
 	let retrieveId = $state('');
 	let isRetrieving = $state(false);
+	type BundleItem = { id: string; name?: string; kind?: string; size_bytes?: number; protected?: boolean; max_downloads?: number | null };
 	let retrievedItem = $state<{
 		is_file: boolean;
 		content?: string;
@@ -17,6 +18,7 @@
 		max_downloads?: number | null;
 		download_count?: number | null;
 	} | null>(null);
+	let bundleItems = $state<BundleItem[] | null>(null);
 	let retrieveError = $state('');
 	let copied = $state(false);
 
@@ -60,7 +62,10 @@
 
 		const pw = String(retrievePassword ?? '').trim();
 		try {
-			const url = `/api/get/${encodeURIComponent(id)}` + (pw ? `?pw=${encodeURIComponent(pw)}` : '');
+			const params = new URLSearchParams();
+			if (pw) params.set('pw', pw);
+			params.set('consume', '1');
+			const url = `/api/get/${encodeURIComponent(id)}?${params.toString()}`;
 			const res = await fetch(url);
 			const data = await res.json();
 
@@ -76,6 +81,15 @@
 					max_downloads: data.max_downloads ?? null,
 					download_count: data.download_count ?? null
 				};
+				bundleItems = null;
+				if (!data.is_file && typeof data.content === 'string') {
+					try {
+						const parsed = JSON.parse(data.content);
+						if (parsed && parsed.type === 'kawaiibin-bundle' && Array.isArray(parsed.items)) {
+							bundleItems = parsed.items.filter((x: any) => x && typeof x.id === 'string');
+						}
+					} catch { /* not a bundle */ }
+				}
 				retrievePassword = '';
 			} else if (data.status === 'protected') {
 				decryptionRequired = true;
@@ -210,11 +224,40 @@
 							</div>
 							<div class="flex items-center gap-2 shrink-0">
 								<a href={getDownloadUrl()} download class="kb-btn-primary">download</a>
-								<button type="button" onclick={() => { retrievedItem = null; retrieveId = ''; retrievePassword = ''; }} class="kb-btn-secondary">close</button>
+								<button type="button" onclick={() => { retrievedItem = null; bundleItems = null; retrieveId = ''; retrievePassword = ''; }} class="kb-btn-secondary">close</button>
 							</div>
 						</div>
 					</div>
 					<p class="text-[11px] kb-mono" style="color: var(--ink-subtle);">note: if max downloads is set, downloading may consume the last allowed view.</p>
+				</div>
+			{:else if bundleItems}
+				<div class="space-y-3">
+					<div class="kb-result-card" style="border-color: var(--accent);">
+						<div class="flex flex-wrap items-start justify-between gap-3">
+							<div>
+								<div class="kb-mono text-sm font-semibold" style="color: var(--accent);">bundle · {bundleItems.length} item(s)</div>
+								<div class="text-xs kb-mono mt-1" style="color: var(--ink-muted);">{retrieveId} · one link, multiple files</div>
+								<div class="text-[11px] kb-mono mt-1" style="color: var(--ink-subtle);">downloads count per file (if max-download limits were set).</div>
+							</div>
+							<button type="button" onclick={() => { retrievedItem = null; bundleItems = null; retrieveId = ''; retrievePassword = ''; }} class="kb-btn-secondary">close</button>
+						</div>
+					</div>
+					{#each bundleItems as item}
+						<div class="kb-result-card">
+							<div class="flex flex-wrap items-start justify-between gap-3">
+								<div class="min-w-0">
+									<div class="kb-mono text-sm font-semibold" style="color: var(--ink);">{item.name || item.id}</div>
+									<div class="text-xs kb-mono mt-1 break-all" style="color: var(--ink-muted);">
+										{item.id} · {item.kind || 'file'}{#if item.size_bytes} · {formatBytes(item.size_bytes)}{/if}{#if item.max_downloads} · max {item.max_downloads}{/if}
+									</div>
+								</div>
+								<div class="flex gap-2 shrink-0">
+									<a class="kb-btn-secondary" href={`/view?id=${encodeURIComponent(item.id)}`} target="_blank" rel="noreferrer">open</a>
+									<a class="kb-btn-primary" href={retrievedItem?.passwordUsed ? `/api/get/${encodeURIComponent(item.id)}?download=1&pw=${encodeURIComponent(retrievedItem.passwordUsed)}` : `/api/get/${encodeURIComponent(item.id)}?download=1`} download>download</a>
+								</div>
+							</div>
+						</div>
+					{/each}
 				</div>
 			{:else}
 				<div class="space-y-3">
@@ -229,7 +272,7 @@
 								<button type="button" onclick={copyContent} class="kb-btn-secondary">{copied ? m.btn_copied() : 'copy'}</button>
 							{/if}
 							<a href={getDownloadUrl()} download class="kb-btn-primary py-1.5 px-3 text-xs">download</a>
-							<button type="button" onclick={() => { retrievedItem = null; retrieveId = ''; retrievePassword = ''; }} class="kb-btn-secondary">close</button>
+							<button type="button" onclick={() => { retrievedItem = null; bundleItems = null; retrieveId = ''; retrievePassword = ''; }} class="kb-btn-secondary">close</button>
 						</div>
 					</div>
 
