@@ -34,6 +34,38 @@
 	let maxDownloads = $state('');
 	let bundleMode = $state<'separate' | 'bundle'>('bundle');
 
+	// live session
+	let startingSession = $state(false);
+	let sessionPassword = $state('');
+	let sessionTtl = $state('60');
+
+	async function startLiveSession() {
+		startingSession = true;
+		pasteError = '';
+		try {
+			const res = await fetch('/api/sessions/create', {
+				method: 'POST',
+				headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({
+					title: 'kawaiibin live session',
+					password: sessionPassword.trim() || undefined,
+					ttl_seconds: Number(sessionTtl || '60') * 60
+				})
+			});
+			const data = await res.json().catch(() => ({}));
+			if (!res.ok) throw new Error(data?.message || `Failed to create session (${res.status})`);
+			const id = String(data.id || '');
+			const ownerToken = String(data.owner_token || '');
+			if (!id || !ownerToken) throw new Error('Invalid session response');
+			try { localStorage.setItem(`kawaiibin:session:${id}:owner`, ownerToken); } catch {}
+			window.location.href = `/s/${encodeURIComponent(id)}`;
+		} catch (e) {
+			pasteError = e instanceof Error ? e.message : 'Failed to start live session';
+		} finally {
+			startingSession = false;
+		}
+	}
+
 	let fileInput: HTMLInputElement | undefined = $state();
 
 	const currentLocale = $derived(getLocale());
@@ -395,6 +427,14 @@
 							<div class="flex gap-2 flex-wrap">
 								<button type="button" class={bundleMode === 'bundle' ? 'kb-btn-primary !px-3 !py-2' : 'kb-btn-secondary !px-3 !py-2'} onclick={() => (bundleMode = 'bundle')}>one link (bundle)</button>
 								<button type="button" class={bundleMode === 'separate' ? 'kb-btn-primary !px-3 !py-2' : 'kb-btn-secondary !px-3 !py-2'} onclick={() => (bundleMode = 'separate')}>separate links</button>
+
+								<div class="ml-auto flex flex-wrap items-end gap-2">
+									<label class="block"><span class="kb-label">session pass (opt)</span><input class="kb-input !w-36" type="password" bind:value={sessionPassword} placeholder="optional" /></label>
+									<label class="block"><span class="kb-label">ttl min</span><input class="kb-input !w-20" type="number" min="5" max="1440" bind:value={sessionTtl} /></label>
+									<button type="button" class="kb-btn-secondary !px-3 !py-2" onclick={startLiveSession} disabled={startingSession}>
+										{startingSession ? 'starting...' : 'start live session'}
+									</button>
+								</div>
 							</div>
 							<p class="text-[11px] mt-1 kb-mono" style="color: var(--ink-subtle);">bundle = one share link that opens a page with all files. separate = one link per file.</p>
 						</div>
